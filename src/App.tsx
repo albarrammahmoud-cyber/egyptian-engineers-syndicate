@@ -34,7 +34,7 @@ function detectAppShell(): boolean {
 function isPwaSession(): boolean {
   if (detectAppShell()) return true;
   try {
-    return localStorage.getItem(PWA_MODE_KEY) === 'mobile';
+    return sessionStorage.getItem(PWA_MODE_KEY) === 'mobile';
   } catch {
     return false;
   }
@@ -44,12 +44,14 @@ const MainShell: React.FC = () => {
   const { interfaceMode, setInterfaceMode, toastMessage, engineer, updateEngineer } = useSyndicate();
 
   useEffect(() => {
-    if (detectAppShell()) {
-      try {
-        localStorage.setItem(PWA_MODE_KEY, 'mobile');
-      } catch {
-        // ignore storage errors
+    try {
+      // Clean up legacy localStorage flag so regular browser tabs don't get stuck in mobile mode
+      localStorage.removeItem(PWA_MODE_KEY);
+      if (detectAppShell()) {
+        sessionStorage.setItem(PWA_MODE_KEY, 'mobile');
       }
+    } catch {
+      // ignore storage errors
     }
   }, []);
 
@@ -84,19 +86,20 @@ const MainShell: React.FC = () => {
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
-      const isPWA = isPwaSession() || interfaceMode === 'mobile';
+      const isPWA = isPwaSession();
       setInterfaceMode(isPWA ? 'mobile' : 'portal');
       if (isPWA) {
-        try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
+        try { sessionStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
       }
     }
   };
 
   const handleLogout = () => {
-    // Persist PWA mode & URL params BEFORE clearing auth so next login stays in mobile app
-    if (isPwaSession() || interfaceMode === 'mobile') {
+    // Persist PWA mode & URL params in sessionStorage BEFORE clearing auth so next login stays in mobile app
+    // without affecting regular browser tabs
+    if (isPwaSession()) {
       try {
-        localStorage.setItem(PWA_MODE_KEY, 'mobile');
+        sessionStorage.setItem(PWA_MODE_KEY, 'mobile');
         const url = new URL(window.location.href);
         url.searchParams.set('mode', 'mobile');
         url.searchParams.set('pwa', '1');
@@ -113,7 +116,7 @@ const MainShell: React.FC = () => {
     }
   };
 
-  const inMobileApp = isPwaSession() || interfaceMode === 'mobile';
+  const inMobileApp = isPwaSession();
 
   if (!authUser) {
     return <LoginPage onLogin={handleLogin} isMobileApp={inMobileApp} />;

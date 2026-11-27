@@ -101,9 +101,9 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         window.matchMedia('(display-mode: fullscreen)').matches;
       if (isStandalone) return 'mobile';
     }
-    // Fall back to persisted PWA mode (survives logout/login within the same PWA session)
+    // Fall back to persisted PWA mode (per-window sessionStorage, survives logout/login within the PWA)
     try {
-      if (localStorage.getItem('syndicate_pwa_mode') === 'mobile') return 'mobile';
+      if (sessionStorage.getItem('syndicate_pwa_mode') === 'mobile') return 'mobile';
     } catch { /* noop */ }
     return 'portal';
   });

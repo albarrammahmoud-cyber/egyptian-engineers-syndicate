@@ -58,7 +58,7 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
     new URLSearchParams(window.location.search).get('pwa') === '1' ||
     (() => {
       try {
-        return localStorage.getItem('syndicate_pwa_mode') === 'mobile';
+        return sessionStorage.getItem('syndicate_pwa_mode') === 'mobile';
       } catch {
         return false;
       }
