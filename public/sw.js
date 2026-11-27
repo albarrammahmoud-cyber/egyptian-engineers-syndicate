@@ -1,4 +1,4 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v4';
+const CACHE_NAME = 'engineers-syndicate-pwa-v5';
 const APP_SHELL = [
   '/?mode=mobile&pwa=1',
   '/manifest.webmanifest',

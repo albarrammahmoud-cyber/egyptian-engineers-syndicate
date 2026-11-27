@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { SyndicateProvider, useSyndicate } from './context/SyndicateContext';
 import { TopBar } from './components/TopBar';
@@ -31,8 +31,27 @@ function detectAppShell(): boolean {
   return false;
 }
 
+function isPwaSession(): boolean {
+  if (detectAppShell()) return true;
+  try {
+    return localStorage.getItem(PWA_MODE_KEY) === 'mobile';
+  } catch {
+    return false;
+  }
+}
+
 const MainShell: React.FC = () => {
   const { interfaceMode, setInterfaceMode, toastMessage, engineer, updateEngineer } = useSyndicate();
+
+  useEffect(() => {
+    if (detectAppShell()) {
+      try {
+        localStorage.setItem(PWA_MODE_KEY, 'mobile');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, []);
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
     try {
@@ -65,11 +84,8 @@ const MainShell: React.FC = () => {
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
-      // Check detectAppShell() first, then fall back to persisted PWA mode from previous session
-      const isPWA = detectAppShell() || localStorage.getItem(PWA_MODE_KEY) === 'mobile';
-      const mode = isPWA ? 'mobile' : 'portal';
-      setInterfaceMode(mode);
-      // Persist so next login (after logout) remembers we're in PWA
+      const isPWA = isPwaSession();
+      setInterfaceMode(isPWA ? 'mobile' : 'portal');
       if (isPWA) {
         try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
       }
@@ -78,7 +94,7 @@ const MainShell: React.FC = () => {
 
   const handleLogout = () => {
     // Persist PWA mode BEFORE clearing auth so next login restores mobile view
-    if (detectAppShell() || interfaceMode === 'mobile') {
+    if (isPwaSession() || interfaceMode === 'mobile') {
       try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
     }
     setAuthUser(null);
@@ -93,7 +109,7 @@ const MainShell: React.FC = () => {
     return <LoginPage onLogin={handleLogin} />;
   }
 
-  const isAppShell = detectAppShell() && interfaceMode === 'mobile';
+  const isAppShell = isPwaSession() && interfaceMode === 'mobile';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
