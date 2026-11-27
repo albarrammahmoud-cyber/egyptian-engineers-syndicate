@@ -84,7 +84,7 @@ const MainShell: React.FC = () => {
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
-      const isPWA = isPwaSession();
+      const isPWA = isPwaSession() || interfaceMode === 'mobile';
       setInterfaceMode(isPWA ? 'mobile' : 'portal');
       if (isPWA) {
         try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
@@ -93,9 +93,17 @@ const MainShell: React.FC = () => {
   };
 
   const handleLogout = () => {
-    // Persist PWA mode BEFORE clearing auth so next login restores mobile view
+    // Persist PWA mode & URL params BEFORE clearing auth so next login stays in mobile app
     if (isPwaSession() || interfaceMode === 'mobile') {
-      try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
+      try {
+        localStorage.setItem(PWA_MODE_KEY, 'mobile');
+        const url = new URL(window.location.href);
+        url.searchParams.set('mode', 'mobile');
+        url.searchParams.set('pwa', '1');
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        /* noop */
+      }
     }
     setAuthUser(null);
     try {
@@ -105,8 +113,10 @@ const MainShell: React.FC = () => {
     }
   };
 
+  const inMobileApp = isPwaSession() || interfaceMode === 'mobile';
+
   if (!authUser) {
-    return <LoginPage onLogin={handleLogin} />;
+    return <LoginPage onLogin={handleLogin} isMobileApp={inMobileApp} />;
   }
 
   const isAppShell = isPwaSession() && interfaceMode === 'mobile';

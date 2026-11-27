@@ -50,9 +50,10 @@ const DEMO_USERS: Array<AuthUser & { password: string }> = [
 
 interface LoginPageProps {
   onLogin: (user: AuthUser) => void;
+  isMobileApp?: boolean;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, isMobileApp = false }) => {
   const [loginType, setLoginType] = useState<'syndicateNumber' | 'nationalId'>('syndicateNumber');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -94,8 +95,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             <SyndicateLogo className="w-32 h-24 rounded-2xl p-2 shadow-2xl" />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-white">نقابة المهندسين المصرية</h1>
-            <p className="text-emerald-300 text-sm mt-1">المنصة الرقمية المتكاملة للخدمات غير المالية</p>
+            {isMobileApp && (
+              <span className="inline-block bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold px-3 py-1 rounded-full mb-2">
+                تطبيق الهاتف الذكي للأعضاء والأسرة
+              </span>
+            )}
+            <h1 className="text-2xl font-black text-white">
+              {isMobileApp ? 'تطبيق نقابة المهندسين' : 'نقابة المهندسين المصرية'}
+            </h1>
+            <p className="text-emerald-300 text-sm mt-1">
+              {isMobileApp
+                ? 'تسجيل دخول الأعضاء • بطاقات QR والخدمات النقابية'
+                : 'المنصة الرقمية المتكاملة للخدمات غير المالية'}
+            </p>
           </div>
         </div>
 
@@ -191,7 +203,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           <div className="border-t border-slate-100 pt-4">
             <p className="text-xs text-slate-500 font-bold mb-3 text-center">🔑 دخول سريع للتجربة</p>
             <div className="grid grid-cols-1 gap-2">
-              {DEMO_USERS.map((u) => (
+              {DEMO_USERS.filter((u) => !isMobileApp || u.role === 'engineer').map((u) => (
                 <button
                   key={u.id}
                   onClick={() => quickLogin(u)}
