@@ -47,11 +47,15 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
   const [selectedPersonIdx, setSelectedPersonIdx] = useState<number>(0);
 
   const isStandalone =
-    window.matchMedia?.('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: minimal-ui)').matches ||
+    window.matchMedia?.('(display-mode: fullscreen)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
   const isAppShell =
-    isStandalone || new URLSearchParams(window.location.search).get('mode') === 'mobile';
+    isStandalone ||
+    new URLSearchParams(window.location.search).get('mode') === 'mobile' ||
+    new URLSearchParams(window.location.search).get('pwa') === '1';
 
   const allPasses = [
     {

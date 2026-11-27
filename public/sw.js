@@ -1,5 +1,11 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v3';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const CACHE_NAME = 'engineers-syndicate-pwa-v4';
+const APP_SHELL = [
+  '/?mode=mobile&pwa=1',
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/syndicate-logo.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -17,11 +23,34 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+
+  // Always network-first for API calls
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(fetch(event.request));
     return;
   }
+
+  // For navigation requests (HTML pages), serve the app shell with pwa params preserved
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).catch(() =>
+        caches.match('/?mode=mobile&pwa=1').then((res) => res || caches.match('/'))
+      )
+    );
+    return;
+  }
+
+  // Cache-first for static assets
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request).then((res) => res || caches.match('/')))
+    caches.match(event.request).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const responseClone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+        }
+        return response;
+      }).catch(() => caches.match('/'));
+    })
   );
 });

@@ -13,6 +13,23 @@ import { AIAssistantWidget } from './components/ai/AIAssistantWidget';
 
 const AUTH_STORAGE_KEY = 'syndicate_auth_user';
 
+// Detect standalone / PWA mode as early as possible (synchronous)
+function detectAppShell(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('mode') === 'mobile' || params.get('pwa') === '1') return true;
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as unknown as { standalone?: boolean };
+  if (nav.standalone === true) return true; // iOS Safari
+  if (window.matchMedia) {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: minimal-ui)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches
+    );
+  }
+  return false;
+}
+
 const MainShell: React.FC = () => {
   const { interfaceMode, setInterfaceMode, toastMessage, engineer, updateEngineer } = useSyndicate();
 
@@ -47,11 +64,7 @@ const MainShell: React.FC = () => {
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
-      const params = new URLSearchParams(window.location.search);
-      const isStandalone =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-      setInterfaceMode(params.get('mode') === 'mobile' || isStandalone ? 'mobile' : 'portal');
+      setInterfaceMode(detectAppShell() ? 'mobile' : 'portal');
     }
   };
 
@@ -68,11 +81,7 @@ const MainShell: React.FC = () => {
     return <LoginPage onLogin={handleLogin} />;
   }
 
-  const isAppShell =
-    interfaceMode === 'mobile' &&
-    (new URLSearchParams(window.location.search).get('mode') === 'mobile' ||
-      window.matchMedia?.('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+  const isAppShell = detectAppShell() && interfaceMode === 'mobile';
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
