@@ -92,7 +92,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(() => {
     const params = new URLSearchParams(window.location.search);
     const isStandalone =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     return params.get('mode') === 'mobile' || isStandalone ? 'mobile' : 'portal';
   });

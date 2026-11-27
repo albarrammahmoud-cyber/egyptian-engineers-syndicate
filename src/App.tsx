@@ -68,19 +68,34 @@ const MainShell: React.FC = () => {
     return <LoginPage onLogin={handleLogin} />;
   }
 
+  const isAppShell =
+    interfaceMode === 'mobile' &&
+    (new URLSearchParams(window.location.search).get('mode') === 'mobile' ||
+      window.matchMedia?.('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
-      <TopBar
-        authUser={authUser}
-        onLogout={handleLogout}
-        unreadNotifications={unreadCount}
-        onOpenNotifications={() => setNotifOpen(true)}
-        onOpenEditProfile={() => setShowEditProfile(true)}
-      />
+      {!isAppShell && (
+        <TopBar
+          authUser={authUser}
+          onLogout={handleLogout}
+          unreadNotifications={unreadCount}
+          onOpenNotifications={() => setNotifOpen(true)}
+          onOpenEditProfile={() => setShowEditProfile(true)}
+        />
+      )}
 
-      <main className="flex-1">
+      <main className="flex-1 flex flex-col">
         {interfaceMode === 'portal' && <WebPortal />}
-        {interfaceMode === 'mobile' && <MobileAppView />}
+        {interfaceMode === 'mobile' && (
+          <MobileAppView
+            unreadNotifications={unreadCount}
+            onOpenNotifications={() => setNotifOpen(true)}
+            onOpenEditProfile={() => setShowEditProfile(true)}
+            onLogout={handleLogout}
+          />
+        )}
         {interfaceMode === 'vendor' && <VendorOnboardingPortal />}
         {interfaceMode === 'admin' && <AdminDashboard />}
       </main>
@@ -116,17 +131,19 @@ const MainShell: React.FC = () => {
         </div>
       )}
 
-      {/* Institutional Footer */}
-      <footer className="bg-[#0B1F3A] text-slate-300 text-xs py-5 px-4 mt-10 border-t border-amber-500/20 no-print">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right">
-          <div>
-            <strong className="text-white">نقابة المهندسين المصرية</strong> — المنصة الرقمية المتكاملة للخدمات غير المالية والتحقق عبر QR
+      {/* Institutional Footer (hidden in installed mobile app shell) */}
+      {!isAppShell && (
+        <footer className="bg-[#0B1F3A] text-slate-300 text-xs py-5 px-4 mt-10 border-t border-amber-500/20 no-print">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right">
+            <div>
+              <strong className="text-white">نقابة المهندسين المصرية</strong> — المنصة الرقمية المتكاملة للخدمات غير المالية والتحقق عبر QR
+            </div>
+            <div className="text-slate-400">
+              تغطية شاملة لـ 27 محافظة • نقطة الارتكاز: محافظة البحيرة (16 مركزاً)
+            </div>
           </div>
-          <div className="text-slate-400">
-            تغطية شاملة لـ 27 محافظة • نقطة الارتكاز: محافظة البحيرة (16 مركزاً)
-          </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 };

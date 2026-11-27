@@ -10,16 +10,34 @@ import {
   Percent,
   Phone,
   Download,
+  Bell,
+  Edit3,
+  Globe,
+  LogOut,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
+import { SyndicateLogo } from '../SyndicateLogo';
 
-export const MobileAppView: React.FC = () => {
+interface MobileAppViewProps {
+  unreadNotifications?: number;
+  onOpenNotifications?: () => void;
+  onOpenEditProfile?: () => void;
+  onLogout?: () => void;
+}
+
+export const MobileAppView: React.FC<MobileAppViewProps> = ({
+  unreadNotifications = 0,
+  onOpenNotifications,
+  onOpenEditProfile,
+  onLogout,
+}) => {
   const {
     engineer,
     vendors,
     events,
     selectedGov,
     selectedCenter,
+    setInterfaceMode,
     buildWhatsAppLink,
     bookEventSeat,
     installPWA,
@@ -29,8 +47,11 @@ export const MobileAppView: React.FC = () => {
   const [selectedPersonIdx, setSelectedPersonIdx] = useState<number>(0);
 
   const isStandalone =
-    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+  const isAppShell =
+    isStandalone || new URLSearchParams(window.location.search).get('mode') === 'mobile';
 
   const allPasses = [
     {
@@ -94,20 +115,73 @@ export const MobileAppView: React.FC = () => {
         <div className="hidden lg:block w-32 h-5 bg-slate-900 rounded-b-2xl mx-auto absolute top-3 left-1/2 -translate-x-1/2 z-20" />
 
         {/* Screen */}
-        <div className="bg-slate-50 lg:rounded-[34px] min-h-[calc(100vh-140px)] lg:min-h-0 lg:h-[680px] flex flex-col overflow-hidden relative">
+        <div
+          className={`bg-slate-50 lg:rounded-[34px] ${
+            isAppShell ? 'min-h-screen' : 'min-h-[calc(100vh-140px)]'
+          } lg:min-h-0 lg:h-[680px] flex flex-col overflow-hidden relative`}
+        >
           {/* App Status & Top Header */}
           <div className="bg-[#0B1F3A] text-white pt-5 lg:pt-8 pb-4 px-4 rounded-b-3xl shadow-md shrink-0">
-            <div className="flex items-center justify-between text-xs mb-2">
-              <span className="font-extrabold text-amber-300">نقابة المهندسين</span>
-              <span className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-full text-[10px]">
-                <MapPin className="w-3 h-3 text-emerald-400" />
-                {selectedGov} - {selectedCenter}
-              </span>
+            <div className="flex items-center justify-between text-xs mb-3">
+              <div className="flex items-center gap-2">
+                <SyndicateLogo className="w-8 h-7 rounded-lg p-0.5" />
+                <span className="font-extrabold text-amber-300">نقابة المهندسين</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {isAppShell && onOpenNotifications && (
+                  <button
+                    onClick={onOpenNotifications}
+                    className="relative p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    title="الإشعارات"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    {unreadNotifications > 0 && (
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-[9px] font-bold flex items-center justify-center">
+                        {unreadNotifications}
+                      </span>
+                    )}
+                  </button>
+                )}
+                {isAppShell && onOpenEditProfile && (
+                  <button
+                    onClick={onOpenEditProfile}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer"
+                    title="تعديل البيانات"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {isAppShell && (
+                  <button
+                    onClick={() => setInterfaceMode('portal')}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-300 cursor-pointer"
+                    title="فتح البوابة الكاملة"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {isAppShell && onLogout && (
+                  <button
+                    onClick={onLogout}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-red-500/30 text-slate-200 cursor-pointer"
+                    title="تسجيل الخروج"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-bold">{engineer.name}</div>
-                <div className="text-[11px] text-slate-300">قيد: {engineer.syndicateNumber} • غير مالي</div>
+                <div className="text-[11px] text-slate-300 flex items-center gap-1.5 mt-0.5">
+                  <span>قيد: {engineer.syndicateNumber}</span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                    <MapPin className="w-3 h-3" />
+                    {selectedGov} - {selectedCenter}
+                  </span>
+                </div>
               </div>
               {!isStandalone && (
                 <button
