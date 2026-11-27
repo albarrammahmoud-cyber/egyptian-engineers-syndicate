@@ -56,7 +56,7 @@ export const WebPortal: React.FC = () => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5 sm:space-y-6 overflow-x-hidden">
       {/* Sub-navigation bar */}
       <div className="bg-white rounded-2xl p-2 border border-slate-200 shadow-xs overflow-x-auto no-print">
         <div className="flex items-center gap-1 min-w-max">
@@ -84,7 +84,7 @@ export const WebPortal: React.FC = () => {
       {portalSection === 'home' && (
         <div className="space-y-6">
           {/* Institutional Hero */}
-          <div className="bg-[#0B1F3A] bg-engineering-grid text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-amber-500/20 relative overflow-hidden">
+          <div className="bg-[#0B1F3A] bg-engineering-grid text-white rounded-3xl p-4 sm:p-6 lg:p-8 shadow-xl border border-amber-500/20 relative overflow-hidden">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center relative z-10">
               <div className="lg:col-span-8 space-y-4">
                 <div className="inline-flex items-center gap-2 bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold">
@@ -153,8 +153,8 @@ export const WebPortal: React.FC = () => {
 
           {/* 8 Modules Quick Directory Grid */}
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-emerald-700" />
                 <span>الخدمات والمكونات الثمانية للبوابة الإلكترونية</span>
               </h3>

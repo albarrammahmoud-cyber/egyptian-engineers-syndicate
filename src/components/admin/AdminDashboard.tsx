@@ -254,18 +254,18 @@ export const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5 sm:space-y-6 overflow-x-hidden">
       {/* Header & RBAC Role Selector */}
-      <div className="bg-[#0B1F3A] text-white rounded-2xl p-6 shadow-md space-y-4">
+      <div className="bg-[#0B1F3A] text-white rounded-2xl p-4 sm:p-6 shadow-md space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 rounded-full text-xs font-bold mb-2">
-              <ShieldCheck className="w-4 h-4 text-amber-400" />
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
               <span>الواجهة الرابعة: لوحة الإدارة وخدمة العملاء (RBAC & Quick-Lookup)</span>
             </div>
-            <h2 className="text-2xl font-extrabold">لوحة التحكم الهرمية والاستعلام الفوري عبر واتساب</h2>
+            <h2 className="text-xl sm:text-2xl font-extrabold">لوحة التحكم الهرمية والاستعلام الفوري عبر واتساب</h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full md:w-auto">
             <select
               value={adminRole}
               onChange={(e) => setAdminRole(e.target.value as AdminRole)}

@@ -428,29 +428,31 @@ export const VendorOnboardingPortal: React.FC = () => {
             </div>
             <div>
               <strong>البند الثاني (مصفوفة الخصومات الفورية المعتمدة):</strong>
-              <table className="w-full text-xs border border-slate-300 mt-2">
-                <thead className="bg-slate-100">
-                  <tr>
-                    <th className="border border-slate-300 p-2 text-right">الخدمة / المنتج</th>
-                    <th className="border border-slate-300 p-2 text-center">نسبة الخصم الفوري</th>
-                    <th className="border border-slate-300 p-2 text-right">الشروط</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {discounts.map((d) => (
-                    <tr key={d.id}>
-                      <td className="border border-slate-300 p-2">{d.serviceName}</td>
-                      <td className="border border-slate-300 p-2 text-center font-bold">{d.discountPercent}%</td>
-                      <td className="border border-slate-300 p-2">{d.terms}</td>
+              <div className="overflow-x-auto mt-2">
+                <table className="w-full text-xs border border-slate-300">
+                  <thead className="bg-slate-100">
+                    <tr>
+                      <th className="border border-slate-300 p-2 text-right">الخدمة / المنتج</th>
+                      <th className="border border-slate-300 p-2 text-center">نسبة الخصم الفوري</th>
+                      <th className="border border-slate-300 p-2 text-right">الشروط</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {discounts.map((d) => (
+                      <tr key={d.id}>
+                        <td className="border border-slate-300 p-2">{d.serviceName}</td>
+                        <td className="border border-slate-300 p-2 text-center font-bold">{d.discountPercent}%</td>
+                        <td className="border border-slate-300 p-2">{d.terms}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
             <p className="text-xs text-slate-700">
               <strong>البند الثالث (الالتزام بالمنظومة غير المالية):</strong> يلتزم الطرف الثاني بمنح الخصم الفوري بمجرد إبراز بطاقة الهوية الرقمية (QR) للمهندس أو أحد أفراد أسرته، دون تحصيل أي رسوم إضافية.
             </p>
-            <div className="grid grid-cols-2 gap-8 pt-8 text-center text-xs font-bold">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 pt-6 sm:pt-8 text-center text-xs font-bold">
               <div>
                 <div>توقيع وختم الطرف الثاني (المتعاقد)</div>
                 <div className="mt-8 border-t border-dashed border-slate-400 pt-1">التوقيع والختم الرسمي</div>

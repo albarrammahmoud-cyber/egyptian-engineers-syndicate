@@ -68,11 +68,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-[#0B1F3A] text-white shadow-lg border-b border-amber-500/30 no-print">
       {/* Top Sovereign Strip */}
-      <div className="bg-[#071529] border-b border-white/10 px-4 py-1.5 text-xs">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-emerald-300 font-medium">
+      <div className="bg-[#071529] border-b border-white/10 px-3 sm:px-4 py-1.5 text-[11px] sm:text-xs">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-300 font-medium">
             <BadgeCheck className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>منظومة نقابية غير مالية بالكامل — بدون بوابات دفع أو تحصيل رسوم • التحقق عبر QR والربط المباشر فقط</span>
+            <span className="sm:hidden">منظومة نقابية غير مالية • التحقق عبر QR</span>
+            <span className="hidden sm:inline">منظومة نقابية غير مالية بالكامل — بدون بوابات دفع أو تحصيل رسوم • التحقق عبر QR والربط المباشر فقط</span>
           </div>
           <div className="flex items-center gap-2 text-slate-300">
             <span
@@ -82,12 +83,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {dbConnected ? 'SQL متصل ✓' : 'وضع محلي'}
             </span>
-            <span>•</span>
-            <span>النطاق القومي:</span>
-            <span className="text-amber-300 font-semibold">27 محافظة</span>
-            <span>•</span>
-            <span>الارتكاز:</span>
-            <span className="text-emerald-300 font-semibold">البحيرة (16 مركزاً)</span>
+            <span className="hidden sm:inline">•</span>
+            <span className="hidden sm:inline">النطاق القومي:</span>
+            <span className="hidden sm:inline text-amber-300 font-semibold">27 محافظة</span>
+            <span className="hidden sm:inline">•</span>
+            <span className="hidden sm:inline">الارتكاز:</span>
+            <span className="hidden sm:inline text-emerald-300 font-semibold">البحيرة (16 مركزاً)</span>
           </div>
         </div>
       </div>
@@ -163,36 +164,37 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Hierarchical Geo Switcher (Governorate -> Center) */}
-        <div className="flex flex-wrap items-center gap-2 bg-white/10 border border-white/15 rounded-xl px-3 py-1.5 w-full lg:w-auto justify-center">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 bg-white/10 border border-white/15 rounded-xl px-3 py-2 sm:py-1.5 w-full lg:w-auto justify-center">
           <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold">
-            <MapPin className="w-4 h-4" />
+            <MapPin className="w-4 h-4 shrink-0" />
             <span>النطاق الحالي:</span>
           </div>
-          <select
-            aria-label="اختيار المحافظة"
-            value={selectedGov}
-            onChange={(e) => handleGovChange(e.target.value)}
-            className="bg-[#071529] text-white text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-white/20 focus:outline-none focus:border-amber-400 cursor-pointer"
-          >
-            {GOVERNORATES.map((g) => (
-              <option key={g.id} value={g.name}>
-                محافظة {g.name}
-              </option>
-            ))}
-          </select>
-          <span className="text-slate-400 text-xs">←</span>
-          <select
-            aria-label="اختيار المركز أو المدينة"
-            value={selectedCenter}
-            onChange={(e) => setSelectedCenter(e.target.value)}
-            className="bg-[#071529] text-emerald-300 text-xs font-semibold rounded-lg px-2.5 py-1.5 border border-white/20 focus:outline-none focus:border-emerald-400 cursor-pointer"
-          >
-            {currentGovObj.centers.map((c) => (
-              <option key={c} value={c}>
-                مركز/مدينة {c}
-              </option>
-            ))}
-          </select>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <select
+              aria-label="اختيار المحافظة"
+              value={selectedGov}
+              onChange={(e) => handleGovChange(e.target.value)}
+              className="w-full sm:w-auto bg-[#071529] text-white text-xs font-semibold rounded-lg px-2 py-1.5 border border-white/20 focus:outline-none focus:border-amber-400 cursor-pointer"
+            >
+              {GOVERNORATES.map((g) => (
+                <option key={g.id} value={g.name}>
+                  محافظة {g.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="اختيار المركز أو المدينة"
+              value={selectedCenter}
+              onChange={(e) => setSelectedCenter(e.target.value)}
+              className="w-full sm:w-auto bg-[#071529] text-emerald-300 text-xs font-semibold rounded-lg px-2 py-1.5 border border-white/20 focus:outline-none focus:border-emerald-400 cursor-pointer"
+            >
+              {currentGovObj.centers.map((c) => (
+                <option key={c} value={c}>
+                  مركز/مدينة {c}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* 4 Integrated Interfaces Switcher + Desktop Actions */}

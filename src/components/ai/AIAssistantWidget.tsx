@@ -87,7 +87,7 @@ export const AIAssistantWidget: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 no-print" dir="rtl">
+    <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-50 no-print" dir="rtl">
       {!open ? (
         <button
           onClick={() => setOpen(true)}
@@ -98,7 +98,7 @@ export const AIAssistantWidget: React.FC = () => {
           <span className="text-xs font-extrabold hidden sm:inline">المساعد الذكي (AI)</span>
         </button>
       ) : (
-        <div className="w-[350px] sm:w-[390px] h-[520px] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="w-[calc(100vw-2rem)] sm:w-[390px] max-w-[390px] h-[75vh] max-h-[520px] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
           {/* Header */}
           <div className="bg-gradient-to-l from-[#0B1F3A] to-[#046A38] text-white px-4 py-3.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5">
