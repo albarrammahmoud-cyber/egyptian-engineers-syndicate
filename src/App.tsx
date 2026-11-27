@@ -22,11 +22,7 @@ function detectAppShell(): boolean {
   const nav = window.navigator as unknown as { standalone?: boolean };
   if (nav.standalone === true) return true; // iOS Safari
   if (window.matchMedia) {
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.matchMedia('(display-mode: minimal-ui)').matches ||
-      window.matchMedia('(display-mode: fullscreen)').matches
-    );
+    return window.matchMedia('(display-mode: standalone)').matches;
   }
   return false;
 }

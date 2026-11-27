@@ -94,13 +94,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (params.get('mode') === 'mobile' || params.get('pwa') === '1') return 'mobile';
     const nav = window.navigator as unknown as { standalone?: boolean };
     if (nav.standalone === true) return 'mobile';
-    if (window.matchMedia) {
-      const isStandalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: minimal-ui)').matches ||
-        window.matchMedia('(display-mode: fullscreen)').matches;
-      if (isStandalone) return 'mobile';
-    }
+    if (window.matchMedia?.('(display-mode: standalone)').matches) return 'mobile';
     // Fall back to persisted PWA mode (per-window sessionStorage, survives logout/login within the PWA)
     try {
       if (sessionStorage.getItem('syndicate_pwa_mode') === 'mobile') return 'mobile';
