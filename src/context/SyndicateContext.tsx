@@ -52,6 +52,7 @@ interface SyndicateContextType {
   installPWA: () => Promise<void>;
 
   engineer: EngineerProfile;
+  updateEngineer: (updated: EngineerProfile) => void;
   addFamilyMember: (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => void;
 
   vendors: Vendor[];
@@ -174,8 +175,21 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }, 3500);
   };
 
-  const addFamilyMember = async (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => {
+  const updateEngineer = async (updated: EngineerProfile) => {
+    setEngineer(updated);
     try {
+      await fetch(`/api/engineer`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+    } catch {
+      // offline fallback — already updated in state
+    }
+    showToast('تم حفظ تعديلات الملف الشخصي بنجاح.');
+  };
+
+  const addFamilyMember = async (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => {    try {
       const res = await fetch('/api/family', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -344,6 +358,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         canInstallPWA: Boolean(deferredPrompt),
         installPWA,
         engineer,
+        updateEngineer,
         addFamilyMember,
         vendors,
         addOrUpdateVendor,

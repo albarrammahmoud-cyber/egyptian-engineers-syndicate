@@ -52,6 +52,31 @@ app.get('/api/engineer', async (_req, res, next) => {
   }
 });
 
+app.patch('/api/engineer', async (req, res, next) => {
+  try {
+    const { id = 'eng-1', name, nationalId, division, phone, address, governorate, center, familyMembers } = req.body;
+    await withTransaction(async (tx) => {
+      await tx.execute(
+        `UPDATE engineers SET name = ?, national_id = ?, division = ?, phone = ?, address = ?, governorate = ?, center = ? WHERE id = ?`,
+        [name, nationalId, division, phone, address, governorate, center, id]
+      );
+      if (Array.isArray(familyMembers)) {
+        await tx.execute('DELETE FROM family_members WHERE engineer_id = ?', [id]);
+        for (const f of familyMembers) {
+          await tx.execute(
+            `INSERT INTO family_members (id, engineer_id, name, relation, national_id, qr_code, status, proof_document_name, birth_year)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [f.id, id, f.name, f.relation, f.nationalId || '', f.qrCode, f.status || 'معتمد', f.proofDocumentName || null, f.birthYear || null]
+          );
+        }
+      }
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.post('/api/family', async (req, res, next) => {
   try {
     const { engineerId = 'eng-1', name, relation, nationalId, proofDocumentName } = req.body;

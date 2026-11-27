@@ -7,12 +7,30 @@ import {
   FileSignature,
   ShieldCheck,
   BadgeCheck,
+  Bell,
+  LogOut,
+  Edit3,
 } from 'lucide-react';
 import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
 import { InterfaceMode } from '../types';
+import type { AuthUser } from './auth/LoginPage';
 
-export const TopBar: React.FC = () => {
+interface TopBarProps {
+  authUser?: AuthUser | null;
+  onLogout?: () => void;
+  unreadNotifications?: number;
+  onOpenNotifications?: () => void;
+  onOpenEditProfile?: () => void;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({
+  authUser,
+  onLogout,
+  unreadNotifications = 0,
+  onOpenNotifications,
+  onOpenEditProfile,
+}) => {
   const {
     interfaceMode,
     setInterfaceMode,
@@ -69,7 +87,7 @@ export const TopBar: React.FC = () => {
 
       {/* Main Header */}
       <div className="max-w-7xl mx-auto px-4 py-3 flex flex-col lg:flex-row items-center justify-between gap-4">
-        {/* Brand Identity */}
+        {/* Brand Identity + Quick Actions */}
         <div className="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-md shrink-0">
@@ -82,9 +100,45 @@ export const TopBar: React.FC = () => {
                 نقابة المهندسين المصرية
               </h1>
               <p className="text-xs text-slate-300 font-medium">
-                المنصة الرقمية المتكاملة لخدمات المهندس والأسرة
+                {authUser ? `مرحباً، ${authUser.name}` : 'المنصة الرقمية المتكاملة لخدمات المهندس والأسرة'}
               </p>
             </div>
+          </div>
+
+          {/* Mobile/Compact Action Icons: Notifications, Edit Profile, Logout */}
+          <div className="flex items-center gap-1.5 lg:hidden">
+            {onOpenNotifications && (
+              <button
+                onClick={onOpenNotifications}
+                className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer transition"
+                title="الإشعارات"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadNotifications}
+                  </span>
+                )}
+              </button>
+            )}
+            {onOpenEditProfile && (
+              <button
+                onClick={onOpenEditProfile}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer transition"
+                title="تعديل الملف الشخصي"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            )}
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="p-2 rounded-xl bg-white/10 hover:bg-red-500/30 text-slate-200 cursor-pointer transition"
+                title="تسجيل الخروج"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -121,26 +175,64 @@ export const TopBar: React.FC = () => {
           </select>
         </div>
 
-        {/* 4 Integrated Interfaces Switcher */}
-        <nav className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full lg:w-auto">
-          {modes.map((m) => {
-            const active = interfaceMode === m.id;
-            return (
+        {/* 4 Integrated Interfaces Switcher + Desktop Actions */}
+        <div className="flex items-center gap-2 w-full lg:w-auto">
+          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 lg:flex-initial">
+            {modes.map((m) => {
+              const active = interfaceMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setInterfaceMode(m.id)}
+                  className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    active
+                      ? 'bg-emerald-700 text-white border-emerald-400 shadow-md'
+                      : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/15'
+                  }`}
+                >
+                  {m.icon}
+                  <span className="truncate">{m.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Desktop Action Icons */}
+          <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+            {onOpenNotifications && (
               <button
-                key={m.id}
-                onClick={() => setInterfaceMode(m.id)}
-                className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                  active
-                    ? 'bg-emerald-700 text-white border-emerald-400 shadow-md'
-                    : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/15'
-                }`}
+                onClick={onOpenNotifications}
+                className="relative p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer transition border border-white/10"
+                title="الإشعارات"
               >
-                {m.icon}
-                <span className="truncate">{m.label}</span>
+                <Bell className="w-4 h-4" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadNotifications}
+                  </span>
+                )}
               </button>
-            );
-          })}
-        </nav>
+            )}
+            {onOpenEditProfile && (
+              <button
+                onClick={onOpenEditProfile}
+                className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer transition border border-white/10"
+                title="تعديل بيانات المهندس والأسرة"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            )}
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="p-2.5 rounded-xl bg-white/10 hover:bg-red-500/30 text-slate-200 cursor-pointer transition border border-white/10"
+                title="تسجيل الخروج"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </header>
   );

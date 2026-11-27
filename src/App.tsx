@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { SyndicateProvider, useSyndicate } from './context/SyndicateContext';
 import { TopBar } from './components/TopBar';
@@ -6,13 +6,70 @@ import { WebPortal } from './components/portal/WebPortal';
 import { MobileAppView } from './components/mobile/MobileAppView';
 import { VendorOnboardingPortal } from './components/vendor/VendorOnboardingPortal';
 import { AdminDashboard } from './components/admin/AdminDashboard';
+import { LoginPage, type AuthUser } from './components/auth/LoginPage';
+import { NotificationCenter, useNotifications } from './components/notifications/NotificationCenter';
+import { EditProfileModal } from './components/profile/EditProfileModal';
+
+const AUTH_STORAGE_KEY = 'syndicate_auth_user';
 
 const MainShell: React.FC = () => {
-  const { interfaceMode, toastMessage } = useSyndicate();
+  const { interfaceMode, setInterfaceMode, toastMessage, engineer, updateEngineer } = useSyndicate();
+
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as AuthUser) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [showEditProfile, setShowEditProfile] = useState(false);
+
+  const {
+    notifications,
+    unreadCount,
+    open: notifOpen,
+    setOpen: setNotifOpen,
+    markRead,
+    markAllRead,
+    dismiss,
+  } = useNotifications();
+
+  const handleLogin = (user: AuthUser) => {
+    setAuthUser(user);
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+    } catch {
+      // ignore storage errors
+    }
+    if (user.role === 'admin') setInterfaceMode('admin');
+    else if (user.role === 'vendor') setInterfaceMode('vendor');
+    else setInterfaceMode('portal');
+  };
+
+  const handleLogout = () => {
+    setAuthUser(null);
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  if (!authUser) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
-      <TopBar />
+      <TopBar
+        authUser={authUser}
+        onLogout={handleLogout}
+        unreadNotifications={unreadCount}
+        onOpenNotifications={() => setNotifOpen(true)}
+        onOpenEditProfile={() => setShowEditProfile(true)}
+      />
 
       <main className="flex-1">
         {interfaceMode === 'portal' && <WebPortal />}
@@ -20,6 +77,26 @@ const MainShell: React.FC = () => {
         {interfaceMode === 'vendor' && <VendorOnboardingPortal />}
         {interfaceMode === 'admin' && <AdminDashboard />}
       </main>
+
+      {/* Notification Center Drawer */}
+      {notifOpen && (
+        <NotificationCenter
+          notifications={notifications}
+          onMarkRead={markRead}
+          onMarkAllRead={markAllRead}
+          onDismiss={dismiss}
+          onClose={() => setNotifOpen(false)}
+        />
+      )}
+
+      {/* Edit Engineer & Family Profile Modal */}
+      {showEditProfile && (
+        <EditProfileModal
+          engineer={engineer}
+          onSave={updateEngineer}
+          onClose={() => setShowEditProfile(false)}
+        />
+      )}
 
       {/* Toast Notification */}
       {toastMessage && (

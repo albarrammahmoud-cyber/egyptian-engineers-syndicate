@@ -10,9 +10,11 @@ import {
   Lock,
   Unlock,
   MessageCircle,
+  BarChart3,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { AdminRole } from '../../types';
+import { PdfReports } from './PdfReports';
 
 interface LookupResult {
   id: string;
@@ -28,6 +30,8 @@ export const AdminDashboard: React.FC = () => {
   const {
     adminRole,
     setAdminRole,
+    engineer,
+    selectedGov,
     vendors,
     updateVendorStatus,
     events,
@@ -45,7 +49,7 @@ export const AdminDashboard: React.FC = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [passwordInput, setPasswordInput] = useState('ENG-ADMIN-2026');
   const [quickQuery, setQuickQuery] = useState('');
-  const [activeAdminTab, setActiveAdminTab] = useState<'lookup' | 'contracts' | 'reports'>('lookup');
+  const [activeAdminTab, setActiveAdminTab] = useState<'lookup' | 'contracts' | 'reports' | 'pdf'>('lookup');
 
   const roles: { id: AdminRole; label: string; scope: string }[] = [
     { id: 'super_admin', label: '1. مدير عام المنظومة (Super Admin)', scope: 'إدارة شاملة لكافة المحافظات واللجان والصلاحيات' },
@@ -263,6 +267,15 @@ export const AdminDashboard: React.FC = () => {
           <AlertTriangle className="w-4 h-4" />
           <span>بلاغات عدم الالتزام والترشيحات ({reports.length})</span>
         </button>
+        <button
+          onClick={() => setActiveAdminTab('pdf')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-2 ${
+            activeAdminTab === 'pdf' ? 'bg-emerald-700 text-white' : 'bg-white text-slate-700 border border-slate-200'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>تقارير PDF</span>
+        </button>
       </div>
 
       {/* TAB 1: Quick-Lookup Desk */}
@@ -402,6 +415,18 @@ export const AdminDashboard: React.FC = () => {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {activeAdminTab === 'pdf' && (
+        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
+          <PdfReports
+            vendors={vendors}
+            reports={reports}
+            events={events}
+            engineer={engineer}
+            selectedGov={selectedGov}
+          />
         </div>
       )}
     </div>

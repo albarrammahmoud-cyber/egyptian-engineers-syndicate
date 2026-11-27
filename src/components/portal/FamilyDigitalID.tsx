@@ -11,13 +11,16 @@ import {
   MapPin,
   Building,
   BadgeCheck,
+  Edit3,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { KinshipRelation } from '../../types';
+import { EditProfileModal } from '../profile/EditProfileModal';
 
 export const FamilyDigitalID: React.FC = () => {
-  const { engineer, addFamilyMember } = useSyndicate();
+  const { engineer, updateEngineer, addFamilyMember } = useSyndicate();
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [name, setName] = useState('');
   const [relation, setRelation] = useState<KinshipRelation>('زوج/زوجة');
   const [nationalId, setNationalId] = useState('');
@@ -51,7 +54,14 @@ export const FamilyDigitalID: React.FC = () => {
             بطاقة هوية رقمية ورمز QR مستقل لكل فرد في الأسرة (المهندس، الزوج/الزوجة، الأبناء، الوالدين) للحصول على الخصم الفوري دون كارنيه ورقي.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0 no-print">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 no-print">
+          <button
+            onClick={() => setShowEditModal(true)}
+            className="flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-[#0B1F3A] px-4 py-2.5 rounded-xl text-sm font-bold shadow cursor-pointer transition"
+          >
+            <Edit3 className="w-4 h-4" />
+            <span>تعديل البيانات</span>
+          </button>
           <button
             onClick={() => window.print()}
             className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 rounded-xl text-sm font-bold border border-white/20 cursor-pointer transition"
@@ -231,6 +241,14 @@ export const FamilyDigitalID: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {showEditModal && (
+        <EditProfileModal
+          engineer={engineer}
+          onSave={updateEngineer}
+          onClose={() => setShowEditModal(false)}
+        />
+      )}
     </div>
   );
 };
