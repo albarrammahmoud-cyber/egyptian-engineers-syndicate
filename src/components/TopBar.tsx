@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Building2,
   MapPin,
   Smartphone,
   Globe,
@@ -16,6 +15,7 @@ import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
 import { InterfaceMode } from '../types';
 import type { AuthUser } from './auth/LoginPage';
+import { SyndicateLogo } from './SyndicateLogo';
 
 interface TopBarProps {
   authUser?: AuthUser | null;
@@ -91,11 +91,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Brand Identity + Quick Actions */}
         <div className="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-md shrink-0">
-              <div className="w-full h-full bg-[#0B1F3A] rounded-[10px] flex items-center justify-center">
-                <Building2 className="w-6 h-6 text-amber-400" />
-              </div>
-            </div>
+            <SyndicateLogo className="w-12 h-12 shrink-0 drop-shadow-md" />
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
                 نقابة المهندسين المصرية

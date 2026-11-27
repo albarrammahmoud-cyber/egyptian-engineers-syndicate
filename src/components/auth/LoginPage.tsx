@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Eye, EyeOff, LogIn, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, LogIn, AlertCircle } from 'lucide-react';
+import { SyndicateLogo } from '../SyndicateLogo';
 
 export type UserRole = 'engineer' | 'admin' | 'vendor';
 
@@ -89,8 +90,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       <div className="w-full max-w-md space-y-6">
         {/* Logo & Header */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-amber-400 shadow-2xl ring-4 ring-amber-300/40">
-            <ShieldCheck className="w-10 h-10 text-[#0B1F3A]" />
+          <div className="inline-flex items-center justify-center">
+            <SyndicateLogo className="w-24 h-24 drop-shadow-2xl" />
           </div>
           <div>
             <h1 className="text-2xl font-black text-white">نقابة المهندسين المصرية</h1>
