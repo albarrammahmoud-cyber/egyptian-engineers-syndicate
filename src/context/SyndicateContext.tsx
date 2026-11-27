@@ -48,6 +48,8 @@ interface SyndicateContextType {
   adminRole: AdminRole;
   setAdminRole: (role: AdminRole) => void;
   dbConnected: boolean;
+  canInstallPWA: boolean;
+  installPWA: () => Promise<void>;
 
   engineer: EngineerProfile;
   addFamilyMember: (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => void;
@@ -86,13 +88,39 @@ interface SyndicateContextType {
 const SyndicateContext = createContext<SyndicateContextType | null>(null);
 
 export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>('portal');
+  const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'mobile' ? 'mobile' : 'portal';
+  });
   const [portalSection, setPortalSection] = useState<PortalSection>('home');
   const [selectedGov, setSelectedGov] = useState<string>(DEFAULT_GOVERNORATE);
   const [selectedCenter, setSelectedCenter] = useState<string>(DEFAULT_CENTER);
   const [adminRole, setAdminRole] = useState<AdminRole>('super_admin');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dbConnected, setDbConnected] = useState<boolean>(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const installPWA = async () => {
+    if (!deferredPrompt) {
+      showToast('لتثبيت التطبيق: اضغط على قائمة المتصفح (⋮ أو Share) ثم اختر "إضافة إلى الشاشة الرئيسية".');
+      return;
+    }
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      showToast('تم تثبيت تطبيق نقابة المهندسين على جهازك بنجاح!');
+    }
+    setDeferredPrompt(null);
+  };
 
   const [engineer, setEngineer] = useState<EngineerProfile>(INITIAL_ENGINEER);
   const [vendors, setVendors] = useState<Vendor[]>(INITIAL_VENDORS);
@@ -313,6 +341,8 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         adminRole,
         setAdminRole,
         dbConnected,
+        canInstallPWA: Boolean(deferredPrompt),
+        installPWA,
         engineer,
         addFamilyMember,
         vendors,

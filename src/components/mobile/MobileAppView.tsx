@@ -9,6 +9,7 @@ import {
   Navigation,
   Percent,
   Phone,
+  Download,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 
@@ -21,6 +22,7 @@ export const MobileAppView: React.FC = () => {
     selectedCenter,
     buildWhatsAppLink,
     bookEventSeat,
+    installPWA,
   } = useSyndicate();
 
   const [activeTab, setActiveTab] = useState<'qr' | 'nearby' | 'events'>('qr');
@@ -68,11 +70,18 @@ export const MobileAppView: React.FC = () => {
           صُمم تطبيق الهاتف ليضع بطاقات الخصم الرقمية لجميع أفراد الأسرة في متناول اليد، مع تحديد أقرب مقدمي الخدمات المعتمدين في <strong className="text-emerald-700">{selectedGov} — {selectedCenter}</strong>، وإتاحة الاستفسار الفوري عبر واتساب.
         </p>
         <div className="bg-white rounded-2xl p-4 border border-slate-200 text-xs text-slate-700 space-y-2 text-right">
-          <div className="font-extrabold text-[#0B1F3A]">خصائص التطبيق التفاعلي:</div>
+          <div className="font-extrabold text-[#0B1F3A]">خصائص التطبيق التفاعلي (PWA):</div>
           <p>• التبديل الفوري بين بطاقة المهندس والزوجة والأبناء والوالدين.</p>
           <p>• عرض أقرب المستشفيات والصيدليات والمتاجر حسب المركز المختار.</p>
-          <p>• منظومة غير مالية 100% — تحقق عبر QR فقط.</p>
+          <p>• قابل للتثبيت مباشرة على أندرويد وآيفون بدون متجر تطبيقات.</p>
         </div>
+        <button
+          onClick={installPWA}
+          className="w-full lg:w-auto inline-flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-3 rounded-2xl text-sm font-bold shadow-md cursor-pointer transition"
+        >
+          <Download className="w-4 h-4" />
+          <span>تثبيت التطبيق على الهاتف (PWA)</span>
+        </button>
       </div>
 
       {/* Interactive Smartphone Frame */}
