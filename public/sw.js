@@ -1,7 +1,6 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v9';
+const CACHE_NAME = 'engineers-syndicate-pwa-v10';
 const APP_SHELL = [
   '/app/?mode=mobile&pwa=1',
-  '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
   '/syndicate-logo.png',
@@ -24,8 +23,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Always network-first for API calls
-  if (url.pathname.startsWith('/api/')) {
+  // Always network-first for API calls and manifest
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('manifest.webmanifest')) {
     event.respondWith(fetch(event.request));
     return;
   }
