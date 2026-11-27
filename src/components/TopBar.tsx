@@ -10,6 +10,7 @@ import {
   Bell,
   LogOut,
   Edit3,
+  Sparkles,
 } from 'lucide-react';
 import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
@@ -105,8 +106,15 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           </div>
 
-          {/* Mobile/Compact Action Icons: Notifications, Edit Profile, Logout */}
+          {/* Mobile/Compact Action Icons: AI, Notifications, Edit Profile, Logout */}
           <div className="flex items-center gap-1.5 lg:hidden">
+            <button
+              onClick={() => window.dispatchEvent(new Event('open-ai-assistant'))}
+              className="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 cursor-pointer transition"
+              title="المساعد الذكي (AI)"
+            >
+              <Sparkles className="w-4 h-4" />
+            </button>
             {onOpenNotifications && (
               <button
                 onClick={onOpenNotifications}
@@ -199,6 +207,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {/* Desktop Action Icons */}
           <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => window.dispatchEvent(new Event('open-ai-assistant'))}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs font-bold cursor-pointer transition"
+              title="المساعد الذكي (AI)"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>AI</span>
+            </button>
             {onOpenNotifications && (
               <button
                 onClick={onOpenNotifications}

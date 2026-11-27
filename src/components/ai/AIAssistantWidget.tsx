@@ -29,6 +29,12 @@ export const AIAssistantWidget: React.FC = () => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, open]);
 
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener('open-ai-assistant', onOpen);
+    return () => window.removeEventListener('open-ai-assistant', onOpen);
+  }, []);
+
   const quickPrompts = [
     `أقرب خصومات طبية في ${selectedCenter}`,
     'ما الفعاليات المتاحة حالياً؟',
