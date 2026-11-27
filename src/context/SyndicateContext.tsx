@@ -91,7 +91,10 @@ const SyndicateContext = createContext<SyndicateContextType | null>(null);
 export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('mode') === 'mobile' ? 'mobile' : 'portal';
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    return params.get('mode') === 'mobile' || isStandalone ? 'mobile' : 'portal';
   });
   const [portalSection, setPortalSection] = useState<PortalSection>('home');
   const [selectedGov, setSelectedGov] = useState<string>(DEFAULT_GOVERNORATE);

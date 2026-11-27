@@ -46,7 +46,13 @@ const MainShell: React.FC = () => {
     }
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
-    else setInterfaceMode('portal');
+    else {
+      const params = new URLSearchParams(window.location.search);
+      const isStandalone =
+        window.matchMedia?.('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      setInterfaceMode(params.get('mode') === 'mobile' || isStandalone ? 'mobile' : 'portal');
+    }
   };
 
   const handleLogout = () => {

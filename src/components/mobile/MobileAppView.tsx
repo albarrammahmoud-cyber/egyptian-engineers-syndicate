@@ -56,9 +56,9 @@ export const MobileAppView: React.FC = () => {
       : vendors.filter((v) => v.status === 'live' && v.branches.some((b) => b.governorate === selectedGov));
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8">
-      {/* Side Explanation */}
-      <div className="max-w-md space-y-4 text-center lg:text-right">
+    <div className="max-w-7xl mx-auto lg:px-4 lg:py-8 flex flex-col lg:flex-row items-center lg:items-start justify-center gap-8">
+      {/* Side Explanation (Desktop Preview Only) */}
+      <div className="hidden lg:block max-w-md space-y-4 text-right">
         <div className="inline-flex items-center gap-2 bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-xs font-bold">
           <ShieldCheck className="w-4 h-4" />
           <span>الواجهة الثانية: تطبيق الهاتف الذكي للأعضاء والأسرة</span>
@@ -84,15 +84,15 @@ export const MobileAppView: React.FC = () => {
         </button>
       </div>
 
-      {/* Interactive Smartphone Frame */}
-      <div className="w-full max-w-[390px] bg-slate-900 rounded-[44px] p-3 shadow-2xl border-4 border-slate-800 relative">
-        {/* Notch */}
-        <div className="w-32 h-5 bg-slate-900 rounded-b-2xl mx-auto absolute top-3 left-1/2 -translate-x-1/2 z-20" />
+      {/* Interactive Smartphone Frame (Full-screen on mobile/PWA, framed on desktop) */}
+      <div className="w-full lg:max-w-[390px] lg:bg-slate-900 lg:rounded-[44px] lg:p-3 lg:shadow-2xl lg:border-4 lg:border-slate-800 relative">
+        {/* Notch (Desktop Preview Only) */}
+        <div className="hidden lg:block w-32 h-5 bg-slate-900 rounded-b-2xl mx-auto absolute top-3 left-1/2 -translate-x-1/2 z-20" />
 
         {/* Screen */}
-        <div className="bg-slate-50 rounded-[34px] h-[680px] flex flex-col overflow-hidden relative">
+        <div className="bg-slate-50 lg:rounded-[34px] min-h-[calc(100vh-140px)] lg:min-h-0 lg:h-[680px] flex flex-col overflow-hidden relative">
           {/* App Status & Top Header */}
-          <div className="bg-[#0B1F3A] text-white pt-8 pb-4 px-4 rounded-b-3xl shadow-md shrink-0">
+          <div className="bg-[#0B1F3A] text-white pt-5 lg:pt-8 pb-4 px-4 rounded-b-3xl shadow-md shrink-0">
             <div className="flex items-center justify-between text-xs mb-2">
               <span className="font-extrabold text-amber-300">نقابة المهندسين</span>
               <span className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-full text-[10px]">
