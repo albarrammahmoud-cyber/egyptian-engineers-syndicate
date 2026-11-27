@@ -16,9 +16,10 @@ const PWA_MODE_KEY = 'syndicate_pwa_mode'; // persists 'mobile' across logout/lo
 
 // Detect standalone / PWA mode as early as possible (synchronous)
 function detectAppShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.location.pathname.startsWith('/app')) return true;
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'mobile' || params.get('pwa') === '1') return true;
-  if (typeof window === 'undefined') return false;
   const nav = window.navigator as unknown as { standalone?: boolean };
   if (nav.standalone === true) return true; // iOS Safari
   if (window.matchMedia) {

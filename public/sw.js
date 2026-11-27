@@ -1,6 +1,6 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v8';
+const CACHE_NAME = 'engineers-syndicate-pwa-v9';
 const APP_SHELL = [
-  '/?mode=mobile&pwa=1',
+  '/app/?mode=mobile&pwa=1',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch(() =>
-        caches.match('/?mode=mobile&pwa=1').then((res) => res || caches.match('/'))
+        caches.match('/app/?mode=mobile&pwa=1').then((res) => res || caches.match('/'))
       )
     );
     return;

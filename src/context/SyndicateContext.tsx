@@ -90,6 +90,7 @@ const SyndicateContext = createContext<SyndicateContextType | null>(null);
 
 export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(() => {
+    if (window.location.pathname.startsWith('/app')) return 'mobile';
     const params = new URLSearchParams(window.location.search);
     if (params.get('mode') === 'mobile' || params.get('pwa') === '1') return 'mobile';
     const nav = window.navigator as unknown as { standalone?: boolean };
@@ -120,6 +121,10 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const installPWA = async () => {
     if (!deferredPrompt) {
+      if (!window.location.pathname.startsWith('/app')) {
+        window.location.href = '/app/?mode=mobile&pwa=1';
+        return;
+      }
       showToast('لتثبيت التطبيق: اضغط على قائمة المتصفح (⋮ أو Share) ثم اختر "إضافة إلى الشاشة الرئيسية".');
       return;
     }

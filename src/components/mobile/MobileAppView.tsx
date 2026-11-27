@@ -52,6 +52,7 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
 
   const isAppShell =
     isStandalone ||
+    window.location.pathname.startsWith('/app') ||
     new URLSearchParams(window.location.search).get('mode') === 'mobile' ||
     new URLSearchParams(window.location.search).get('pwa') === '1' ||
     (() => {
