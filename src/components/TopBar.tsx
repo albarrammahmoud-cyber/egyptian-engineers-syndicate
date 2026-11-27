@@ -10,6 +10,7 @@ import {
   LogOut,
   Edit3,
   Sparkles,
+  Download,
 } from 'lucide-react';
 import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
@@ -40,7 +41,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     selectedCenter,
     setSelectedCenter,
     dbConnected,
+    installPWA,
   } = useSyndicate();
+
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
   const currentGovObj = GOVERNORATES.find((g) => g.name === selectedGov) || GOVERNORATES[0];
 
@@ -102,8 +108,18 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           </div>
 
-          {/* Mobile/Compact Action Icons: AI, Notifications, Edit Profile, Logout */}
+          {/* Mobile/Compact Action Icons: Install PWA, AI, Notifications, Edit Profile, Logout */}
           <div className="flex items-center gap-1.5 lg:hidden">
+            {!isStandalone && (
+              <button
+                onClick={installPWA}
+                className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer transition shadow"
+                title="تثبيت التطبيق على الهاتف"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>تثبيت</span>
+              </button>
+            )}
             <button
               onClick={() => window.dispatchEvent(new Event('open-ai-assistant'))}
               className="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 cursor-pointer transition"

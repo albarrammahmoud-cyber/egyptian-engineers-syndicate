@@ -28,6 +28,10 @@ export const MobileAppView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'qr' | 'nearby' | 'events'>('qr');
   const [selectedPersonIdx, setSelectedPersonIdx] = useState<number>(0);
 
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
   const allPasses = [
     {
       name: engineer.name,
@@ -100,8 +104,21 @@ export const MobileAppView: React.FC = () => {
                 {selectedGov} - {selectedCenter}
               </span>
             </div>
-            <div className="text-sm font-bold">{engineer.name}</div>
-            <div className="text-[11px] text-slate-300">قيد: {engineer.syndicateNumber} • غير مالي</div>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold">{engineer.name}</div>
+                <div className="text-[11px] text-slate-300">قيد: {engineer.syndicateNumber} • غير مالي</div>
+              </div>
+              {!isStandalone && (
+                <button
+                  onClick={installPWA}
+                  className="lg:hidden inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-xl text-[11px] font-bold shadow cursor-pointer shrink-0 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تثبيت التطبيق</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Scrollable Content */}
