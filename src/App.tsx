@@ -1,0 +1,55 @@
+import React from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import { SyndicateProvider, useSyndicate } from './context/SyndicateContext';
+import { TopBar } from './components/TopBar';
+import { WebPortal } from './components/portal/WebPortal';
+import { MobileAppView } from './components/mobile/MobileAppView';
+import { VendorOnboardingPortal } from './components/vendor/VendorOnboardingPortal';
+import { AdminDashboard } from './components/admin/AdminDashboard';
+
+const MainShell: React.FC = () => {
+  const { interfaceMode, toastMessage } = useSyndicate();
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50">
+      <TopBar />
+
+      <main className="flex-1">
+        {interfaceMode === 'portal' && <WebPortal />}
+        {interfaceMode === 'mobile' && <MobileAppView />}
+        {interfaceMode === 'vendor' && <VendorOnboardingPortal />}
+        {interfaceMode === 'admin' && <AdminDashboard />}
+      </main>
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-5 left-5 z-50 bg-[#0B1F3A] text-white px-4 py-3 rounded-2xl shadow-xl border border-emerald-400/50 flex items-center gap-2.5 text-xs font-bold max-w-md no-print">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Institutional Footer */}
+      <footer className="bg-[#0B1F3A] text-slate-300 text-xs py-5 px-4 mt-10 border-t border-amber-500/20 no-print">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right">
+          <div>
+            <strong className="text-white">نقابة المهندسين المصرية</strong> — المنصة الرقمية المتكاملة للخدمات غير المالية والتحقق عبر QR
+          </div>
+          <div className="text-slate-400">
+            تغطية شاملة لـ 27 محافظة • نقطة الارتكاز: محافظة البحيرة (16 مركزاً)
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};
+
+export function App() {
+  return (
+    <SyndicateProvider>
+      <MainShell />
+    </SyndicateProvider>
+  );
+}
+
+export default App;
