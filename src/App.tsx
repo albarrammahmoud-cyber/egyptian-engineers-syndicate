@@ -12,6 +12,7 @@ import { EditProfileModal } from './components/profile/EditProfileModal';
 import { AIAssistantWidget } from './components/ai/AIAssistantWidget';
 
 const AUTH_STORAGE_KEY = 'syndicate_auth_user';
+const PWA_MODE_KEY = 'syndicate_pwa_mode'; // persists 'mobile' across logout/login
 
 // Detect standalone / PWA mode as early as possible (synchronous)
 function detectAppShell(): boolean {
@@ -64,11 +65,22 @@ const MainShell: React.FC = () => {
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
-      setInterfaceMode(detectAppShell() ? 'mobile' : 'portal');
+      // Check detectAppShell() first, then fall back to persisted PWA mode from previous session
+      const isPWA = detectAppShell() || localStorage.getItem(PWA_MODE_KEY) === 'mobile';
+      const mode = isPWA ? 'mobile' : 'portal';
+      setInterfaceMode(mode);
+      // Persist so next login (after logout) remembers we're in PWA
+      if (isPWA) {
+        try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
+      }
     }
   };
 
   const handleLogout = () => {
+    // Persist PWA mode BEFORE clearing auth so next login restores mobile view
+    if (detectAppShell() || interfaceMode === 'mobile') {
+      try { localStorage.setItem(PWA_MODE_KEY, 'mobile'); } catch { /* noop */ }
+    }
     setAuthUser(null);
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
