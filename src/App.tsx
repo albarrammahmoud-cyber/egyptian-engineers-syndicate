@@ -9,6 +9,7 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { LoginPage, type AuthUser } from './components/auth/LoginPage';
 import { NotificationCenter, useNotifications } from './components/notifications/NotificationCenter';
 import { EditProfileModal } from './components/profile/EditProfileModal';
+import { AIAssistantWidget } from './components/ai/AIAssistantWidget';
 
 const AUTH_STORAGE_KEY = 'syndicate_auth_user';
 
@@ -97,6 +98,9 @@ const MainShell: React.FC = () => {
           onClose={() => setShowEditProfile(false)}
         />
       )}
+
+      {/* AI Assistant Widget */}
+      <AIAssistantWidget />
 
       {/* Toast Notification */}
       {toastMessage && (

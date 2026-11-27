@@ -313,6 +313,141 @@ app.post('/api/events/:id/book', async (req, res, next) => {
   }
 });
 
+// ── AI Assistant Endpoint (Gemini API + Smart SQL Fallback) ─────────────────
+app.post('/api/ai/assist', async (req, res, next) => {
+  try {
+    const {
+      mode = 'member',
+      prompt = '',
+      governorate = 'البحيرة',
+      center = 'دمنهور',
+      contextData = null,
+    } = req.body || {};
+
+    if (!String(prompt).trim()) {
+      return res.status(400).json({ error: 'Prompt is required' });
+    }
+
+    // Fetch live grounded context from SQL DB
+    const [vendors, branches, discounts, events] = await Promise.all([
+      queryAll("SELECT id, code, name, sector, category, whatsapp_number FROM vendors WHERE status = 'live'"),
+      queryAll('SELECT vendor_id, governorate, center, address, phone FROM vendor_branches'),
+      queryAll('SELECT vendor_id, service_name, discount_percent, terms FROM vendor_discounts'),
+      queryAll('SELECT title, committee_name, governorate, center, date, time, location, seats_total, seats_booked, code FROM events'),
+    ]);
+
+    const enrichedVendors = vendors.map((v) => ({
+      name: v.name,
+      code: v.code,
+      category: v.category,
+      sector: v.sector === 'medical' ? 'طبي' : 'تجاري',
+      branches: branches.filter((b) => b.vendor_id === v.id),
+      discounts: discounts.filter((d) => d.vendor_id === v.id),
+    }));
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (apiKey) {
+      const systemInstruction =
+        mode === 'admin_reply'
+          ? `أنت موظف خدمة أعضاء محترف في نقابة المهندسين المصرية. صغ رد واتساب مهذب ومختصر ومنظم بالعربية يتضمن الكود والخصم والمكان والشروط، مع التأكيد على أن المنصة غير مالية والتحقق يتم ببطاقة QR فقط.`
+          : mode === 'report_triage'
+          ? `أنت مراقب جودة التعاقدات في نقابة المهندسين المصرية. حلّل البلاغ التالي وصنّفه من حيث: (1) مستوى الأولوية: عاجل/متوسط/منخفض، (2) نوع المخالفة، (3) الإجراء المقترح خلال 72 ساعة. أجب بالعربية بنقاط موجزة.`
+          : `أنت المساعد الذكي الرسمي لمنصة نقابة المهندسين المصرية (منصة غير مالية بالكامل، بدون بوابات دفع، التحقق عبر بطاقات QR). النطاق الجغرافي الحالي للعضو: محافظة ${governorate} - مركز ${center}. أجب بالعربية بأسلوب واضح ومختصر ومفيد مستنداً فقط إلى البيانات المتاحة التالية:\nالموردون المعتمدون: ${JSON.stringify(enrichedVendors.slice(0, 15))}\nالفعاليات المتاحة: ${JSON.stringify(events.slice(0, 10))}`;
+
+      const userContent = contextData
+        ? `${prompt}\n\nبيانات السياق:\n${JSON.stringify(contextData)}`
+        : prompt;
+
+      try {
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ role: 'user', parts: [{ text: userContent }] }],
+              generationConfig: { temperature: 0.4, maxOutputTokens: 600 },
+            }),
+          }
+        );
+
+        if (geminiRes.ok) {
+          const data = await geminiRes.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) {
+            return res.json({ reply: text, source: 'gemini' });
+          }
+        }
+      } catch (err) {
+        console.warn('Gemini API fallback triggered:', err?.message || err);
+      }
+    }
+
+    // Smart SQL-grounded local fallback (works without external API key)
+    const q = String(prompt).toLowerCase();
+    let reply = '';
+
+    if (mode === 'admin_reply' && contextData) {
+      reply = [
+        `السلام عليكم م. عضو نقابة المهندسين المصرية 👷‍♂️✨`,
+        `بخصوص استفساركم حول: *${contextData.title}*`,
+        `📌 *المزايا والخصم:* ${contextData.discountOrBenefit}`,
+        `📍 *العنوان:* ${contextData.location}`,
+        `🆔 *كود الخدمة:* ${contextData.code}`,
+        `📋 *آلية الاستفادة:* ${contextData.terms} (منظومة غير مالية — التحقق عبر بطاقة QR فقط).`,
+        `نسعد بخدمتكم دائماً.`,
+      ].join('\n');
+    } else if (mode === 'report_triage' && contextData) {
+      const txt = `${contextData.details || ''} ${prompt}`.toLowerCase();
+      const urgent = /رفض|مشكلة|أغلى|طوارئ|إلغاء|سوء/.test(txt);
+      reply = [
+        `📊 **تحليل البلاغ الذكي:**`,
+        `• **الأولوية:** ${urgent ? '🔴 عاجل (يتطلب تدخلاً خلال 24 ساعة)' : '🟡 متوسط (معالجة خلال 72 ساعة)'}`,
+        `• **التصنيف:** ${txt.includes('رفض') ? 'عدم قبول بطاقة QR / رفض تطبيق الخصم' : 'مخالفة شروط التعاقد المعلنة'}`,
+        `• **الإجراء المقترح:** التواصل مع مسؤول التعاقدات ومراجعة فرع ${contextData.center || center}، وإبلاغ المهندس بنتيجة الفحص.`,
+      ].join('\n');
+    } else {
+      const govVendors = enrichedVendors.filter((v) =>
+        v.branches.some((b) => b.governorate === governorate || b.center === center)
+      );
+      const matchedVendors = (govVendors.length > 0 ? govVendors : enrichedVendors).filter((v) => {
+        if (q.includes('طبي') || q.includes('مستشف') || q.includes('صيدل') || q.includes('معمل') || q.includes('تحاليل') || q.includes('أسنان')) {
+          return v.sector === 'طبي';
+        }
+        if (q.includes('تجاري') || q.includes('مطعم') || q.includes('أثاث') || q.includes('خصم')) {
+          return true;
+        }
+        return v.name.toLowerCase().includes(q) || v.category.toLowerCase().includes(q);
+      });
+
+      if (q.includes('فعال') || q.includes('ندوة') || q.includes('دورة') || q.includes('لجان')) {
+        const list = events.slice(0, 3).map((e) => `• **${e.title}** (${e.date} - ${e.center}) — كود: \`${e.code}\``);
+        reply = list.length
+          ? `📅 **أقرب الفعاليات المتاحة مجاناً:**\n${list.join('\n')}\n\nيمكنك الحجز مجاناً من تبويب **اللجان والإعلام** أو من تطبيق الهاتف.`
+          : 'لا توجد فعاليات مسجلة حالياً في النطاق المختار.';
+      } else if (q.includes('أسرة') || q.includes('بطاقة') || q.includes('qr') || q.includes('زوج') || q.includes('ابن')) {
+        reply = `🪪 **إصدار بطاقات QR للأسرة:**\nادخل إلى قسم **الهوية والأسرة (QR)** واضغط «إضافة فرد للأسرة» لإدخال الاسم وصلة القرابة والرقم القومي، وسيصدر رمز QR فوري مجاني للزوج/الزوجة والأبناء والوالدين.`;
+      } else if (q.includes('كود') || q.includes('مكتبة') || q.includes('هندسي')) {
+        reply = `📚 **المكتبة الرقمية والأكواد الهندسية:**\nيمكنك تصفح الأكواد المصرية (الخرسانة، الحريق، التوصيلات) وأرشيف المشروعات من قسم **المكتبة الرقمية** في البوابة الإلكترونية.`;
+      } else if (matchedVendors.length > 0) {
+        const lines = matchedVendors.slice(0, 4).map((v) => {
+          const maxD = Math.max(0, ...v.discounts.map((d) => d.discountPercent));
+          const br = v.branches.find((b) => b.center === center) || v.branches[0];
+          return `• **${v.name}** (${v.category}) — خصم حتى **${maxD}%** | 📍 ${br ? `${br.center}: ${br.address}` : governorate} | كود: \`${v.code}\``;
+        });
+        reply = `🏥 **الموردون المعتمدون في ${governorate} (${center}):**\n${lines.join('\n')}\n\n💡 أبرز بطاقة **QR** عند الزيارة للاستفادة الفورية بدون أي رسوم.`;
+      } else {
+        reply = `مرحباً بك في المساعد الذكي لنقابة المهندسين المصرية (${governorate} - ${center})! 👷‍♂️\nيمكنني مساعدتك في:\n• البحث عن **الخصومات الطبية والتجارية** في مركزك\n• معرفة **الفعاليات والندوات المجانية**\n• شرح **بطاقات QR للأسرة** أو **المكتبة الهندسية**.\nاكتب ما تبحث عنه وسأرشدك فوراً.`;
+      }
+    }
+
+    res.json({ reply, source: 'local_smart' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.use((_req, res) => {

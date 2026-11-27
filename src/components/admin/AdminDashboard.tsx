@@ -11,6 +11,7 @@ import {
   Unlock,
   MessageCircle,
   BarChart3,
+  Sparkles,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { AdminRole } from '../../types';
@@ -50,6 +51,8 @@ export const AdminDashboard: React.FC = () => {
   const [passwordInput, setPasswordInput] = useState('ENG-ADMIN-2026');
   const [quickQuery, setQuickQuery] = useState('');
   const [activeAdminTab, setActiveAdminTab] = useState<'lookup' | 'contracts' | 'reports' | 'pdf'>('lookup');
+  const [aiReportAnalysis, setAiReportAnalysis] = useState<Record<string, string>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
 
   const roles: { id: AdminRole; label: string; scope: string }[] = [
     { id: 'super_admin', label: '1. مدير عام المنظومة (Super Admin)', scope: 'إدارة شاملة لكافة المحافظات واللجان والصلاحيات' },
@@ -174,6 +177,56 @@ export const AdminDashboard: React.FC = () => {
 
     navigator.clipboard?.writeText(formatted);
     showToast(`تم نسخ الرد الجاهز للواتساب لـ "${item.title}" — جاهز للّصق الفوري!`);
+  };
+
+  const generateSmartWhatsAppReply = async (item: LookupResult) => {
+    setAiLoadingId(`reply-${item.id}`);
+    try {
+      const res = await fetch('/api/ai/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'admin_reply',
+          prompt: `صغ رد واتساب للعضو عن ${item.title}`,
+          governorate: selectedGov,
+          contextData: item,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        navigator.clipboard?.writeText(data.reply);
+        showToast(`✨ تم توليد ونسخ الرد الذكي لـ "${item.title}" بنجاح!`);
+      } else {
+        copyWhatsAppReply(item);
+      }
+    } catch {
+      copyWhatsAppReply(item);
+    } finally {
+      setAiLoadingId(null);
+    }
+  };
+
+  const analyzeReportWithAI = async (rep: { id: string; vendorName: string; details: string; governorate: string; center: string }) => {
+    setAiLoadingId(`rep-${rep.id}`);
+    try {
+      const res = await fetch('/api/ai/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'report_triage',
+          prompt: rep.details,
+          governorate: rep.governorate,
+          center: rep.center,
+          contextData: rep,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAiReportAnalysis((prev) => ({ ...prev, [rep.id]: data.reply }));
+      }
+    } finally {
+      setAiLoadingId(null);
+    }
   };
 
   const pendingVendors = vendors.filter((v) => v.status === 'pending_review');
@@ -312,14 +365,25 @@ export const AdminDashboard: React.FC = () => {
                   <p className="text-xs text-slate-600">{item.location}</p>
                   <p className="text-[11px] text-slate-500">الشروط: {item.terms}</p>
                 </div>
-                <button
-                  onClick={() => copyWhatsAppReply(item)}
-                  className="inline-flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition"
-                >
-                  <Copy className="w-4 h-4" />
-                  <MessageCircle className="w-4 h-4" />
-                  <span>نسخ الرد الجاهز للواتساب</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => copyWhatsAppReply(item)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition"
+                  >
+                    <Copy className="w-4 h-4" />
+                    <MessageCircle className="w-4 h-4" />
+                    <span>نسخ الرد الجاهز</span>
+                  </button>
+                  <button
+                    onClick={() => generateSmartWhatsAppReply(item)}
+                    disabled={aiLoadingId === `reply-${item.id}`}
+                    className="inline-flex items-center justify-center gap-1.5 bg-[#0B1F3A] hover:bg-[#13325b] disabled:opacity-50 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition"
+                    title="صياغة رد مخصص بالذكاء الاصطناعي ونسخه"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{aiLoadingId === `reply-${item.id}` ? 'جارٍ الصياغة...' : 'رد ذكي (AI)'}</span>
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -389,14 +453,29 @@ export const AdminDashboard: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">{r.details}</p>
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                   <span>المُبلغ: {r.reporterName} (قيد {r.syndicateNumber}) • {r.governorate} - {r.center}</span>
-                  {r.status !== 'تمت المعالجة' && (
-                    <button onClick={() => resolveReport(r.id)} className="text-emerald-700 font-bold hover:underline cursor-pointer">
-                      تحديد كـ تمت المعالجة
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => analyzeReportWithAI(r)}
+                      disabled={aiLoadingId === `rep-${r.id}`}
+                      className="inline-flex items-center gap-1 text-[#0B1F3A] hover:text-emerald-700 font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{aiLoadingId === `rep-${r.id}` ? 'جارٍ التحليل...' : 'تحليل ذكي (AI)'}</span>
                     </button>
-                  )}
+                    {r.status !== 'تمت المعالجة' && (
+                      <button onClick={() => resolveReport(r.id)} className="text-emerald-700 font-bold hover:underline cursor-pointer">
+                        تحديد كـ تمت المعالجة
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {aiReportAnalysis[r.id] && (
+                  <div className="mt-2 bg-white border border-amber-200 rounded-xl p-3 text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                    {aiReportAnalysis[r.id]}
+                  </div>
+                )}
               </div>
             ))}
           </div>
