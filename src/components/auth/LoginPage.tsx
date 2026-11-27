@@ -91,7 +91,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         {/* Logo & Header */}
         <div className="text-center space-y-3">
           <div className="inline-flex items-center justify-center">
-            <SyndicateLogo className="w-24 h-24 drop-shadow-2xl" />
+            <SyndicateLogo className="w-32 h-24 rounded-2xl p-2 shadow-2xl" />
           </div>
           <div>
             <h1 className="text-2xl font-black text-white">نقابة المهندسين المصرية</h1>

@@ -91,7 +91,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Brand Identity + Quick Actions */}
         <div className="flex items-center gap-3 w-full lg:w-auto justify-between lg:justify-start">
           <div className="flex items-center gap-3">
-            <SyndicateLogo className="w-12 h-12 shrink-0 drop-shadow-md" />
+            <SyndicateLogo className="w-14 h-12 shrink-0" />
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
                 نقابة المهندسين المصرية
