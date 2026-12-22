@@ -1,4 +1,4 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v10';
+const CACHE_NAME = 'engineers-syndicate-pwa-v11';
 const APP_SHELL = [
   '/app/?mode=mobile&pwa=1',
   '/icon-192.png',

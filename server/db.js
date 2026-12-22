@@ -26,7 +26,7 @@ async function getSqlite() {
     if (!fs.existsSync(dbDir)) {
       fs.mkdirSync(dbDir, { recursive: true });
     }
-    sqliteDb = new DatabaseSync(path.join(dbDir, 'syndicate.db'));
+    sqliteDb = new DatabaseSync(process.env.SQLITE_PATH || path.join(dbDir, 'syndicate.db'));
     sqliteDb.exec('PRAGMA foreign_keys = ON;');
   }
   return sqliteDb;
@@ -111,6 +111,21 @@ export async function withTransaction(fn) {
   }
 }
 
+// ترحيلات تدريجية آمنة لقواعد البيانات القائمة (لا تفشل إذا كان العمود موجوداً)
+const MIGRATIONS = [
+  'ALTER TABLE vendors ADD COLUMN owner_user_id TEXT',
+];
+
+async function runMigrations() {
+  for (const sql of MIGRATIONS) {
+    try {
+      await execute(sql);
+    } catch {
+      // العمود موجود مسبقاً
+    }
+  }
+}
+
 export async function initDatabase() {
   const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
   if (isPostgres) {
@@ -119,7 +134,13 @@ export async function initDatabase() {
     const db = await getSqlite();
     db.exec(schemaSql);
   }
+  await runMigrations();
+  await seedCore();
+  const { seedExtended } = await import('./seed.js');
+  await seedExtended();
+}
 
+async function seedCore() {
   const row = await queryOne('SELECT COUNT(*) AS cnt FROM engineers');
   if (row && Number(row.cnt) > 0) return;
 

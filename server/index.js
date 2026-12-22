@@ -4,24 +4,308 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dbType, execute, initDatabase, queryAll, queryOne, withTransaction } from './db.js';
+import {
+  ValidationError,
+  authOptional,
+  hasPerm,
+  hashPassword,
+  issueToken,
+  maskTail,
+  newId,
+  nowIso,
+  passwordPolicyError,
+  rateLimit,
+  requireAuth,
+  requirePerm,
+  requireRole,
+  securityHeaders,
+  signQr,
+  today,
+  v,
+  verifyPassword,
+  verifyQr,
+} from './security.js';
+import { checkContentQualityAndDuplicates, runResponsibleAI } from './ai.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
 
-const app = express();
+export const app = express();
 const PORT = process.env.PORT || 4000;
 
+app.use(securityHeaders);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+app.use(authOptional);
 
+// ── تسجيل العمليات والمساءلة (Audit Log Helper) ─────────────────────────────
+async function writeAudit(req, { action, entity = null, entityId = null, details = '' }) {
+  try {
+    const actorId = req.auth?.sub || 'anonymous';
+    let actorName = actorId;
+    if (req.auth?.sub) {
+      const u = await queryOne('SELECT name FROM users WHERE id = ?', [req.auth.sub]);
+      if (u?.name) actorName = u.name;
+    }
+    const actorRole = req.auth?.adminRole || req.auth?.role || 'guest';
+    await execute(
+      `INSERT INTO audit_logs (id, actor_id, actor_name, actor_role, action, entity, entity_id, details, ip, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        newId('aud'),
+        actorId,
+        actorName,
+        actorRole,
+        action,
+        entity,
+        entityId,
+        String(details).slice(0, 600),
+        req.ip || '127.0.0.1',
+        nowIso(),
+      ]
+    );
+  } catch (err) {
+    console.warn('Audit log warning:', err?.message);
+  }
+}
+
+function serializeUser(u) {
+  return {
+    id: u.id,
+    email: u.email,
+    syndicateNumber: u.syndicate_number || undefined,
+    name: u.name,
+    role: u.role,
+    adminRole: u.admin_role || undefined,
+    governorate: u.governorate || 'البحيرة',
+    committeeId: u.committee_id || undefined,
+    engineerId: u.engineer_id || undefined,
+    vendorId: u.vendor_id || undefined,
+  };
+}
+
+// ── 0. فحص حالة الخادم وقاعدة البيانات ───────────────────────────────────────
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, database: dbType, timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    database: dbType,
+    aiMode: process.env.GEMINI_API_KEY ? 'gemini+local_fallback' : 'local_smart_sql',
+    timestamp: nowIso(),
+  });
 });
 
-app.get('/api/engineer', async (_req, res, next) => {
+// ── 1. المصادقة وإدارة الجلسات وإنشاء الحسابات بالبريد الإلكتروني ───────────
+const authLimiter = rateLimit({ windowMs: 60_000, max: 20 });
+
+// قائمة الحسابات التجريبية للتحكيم (بدون أي كلمات مرور!)
+app.get('/api/auth/demo-accounts', async (_req, res, next) => {
   try {
-    const eng = await queryOne('SELECT * FROM engineers LIMIT 1');
+    if (process.env.DEMO_LOGIN_ENABLED === 'false') return res.json([]);
+    const rows = await queryAll(
+      'SELECT id, name, email, role, admin_role, governorate, syndicate_number FROM users WHERE is_demo = 1 AND is_active = 1 ORDER BY id'
+    );
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        role: r.role,
+        adminRole: r.admin_role || undefined,
+        governorate: r.governorate || 'البحيرة',
+        syndicateNumber: r.syndicate_number || undefined,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+// دخول تجريبي آمن للتحكيم عبر الخادم (بدون كشف أو تضمين كلمات مرور في الشيفرة)
+app.post('/api/auth/demo-login', authLimiter, async (req, res, next) => {
+  try {
+    if (process.env.DEMO_LOGIN_ENABLED === 'false') {
+      return res.status(403).json({ error: 'الدخول التجريبي معطل في هذه البيئة' });
+    }
+    const userId = v.str(req.body?.userId, 'معرف الحساب التجريبي', { max: 80 });
+    const u = await queryOne('SELECT * FROM users WHERE id = ? AND is_demo = 1 AND is_active = 1', [userId]);
+    if (!u) return res.status(404).json({ error: 'الحساب التجريبي غير موجود' });
+
+    await execute('UPDATE users SET last_login_at = ? WHERE id = ?', [nowIso(), u.id]);
+    const token = issueToken(u);
+    req.auth = { sub: u.id, role: u.role, adminRole: u.admin_role };
+    await writeAudit(req, { action: 'AUTH_DEMO_LOGIN', entity: 'user', entityId: u.id, details: `دخول تجريبي: ${u.email}` });
+    res.json({ token, user: serializeUser(u) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// إنشاء حساب جديد بالبريد الإلكتروني وكلمة المرور (المادة 4 أولاً وثانياً)
+app.post('/api/auth/register', authLimiter, async (req, res, next) => {
+  try {
+    const name = v.str(req.body?.name, 'الاسم الكامل', { min: 4, max: 120 });
+    const email = v.email(req.body?.email);
+    const password = String(req.body?.password || '');
+    const pwErr = passwordPolicyError(password);
+    if (pwErr) throw new ValidationError(pwErr);
+
+    const accountType = v.oneOf(req.body?.role || 'engineer', 'نوع الحساب', ['engineer', 'vendor']);
+    const governorate = v.str(req.body?.governorate || 'البحيرة', 'المحافظة', { max: 60 });
+    const center = v.str(req.body?.center || 'دمنهور', 'المركز', { max: 60 });
+
+    const existingEmail = await queryOne('SELECT id FROM users WHERE LOWER(email) = ?', [email]);
+    if (existingEmail) return res.status(409).json({ error: 'البريد الإلكتروني مسجل مسبقاً' });
+
+    const userId = newId('usr');
+    let engineerId = null;
+    let syndicateNumber = null;
+
+    if (accountType === 'engineer') {
+      syndicateNumber = v.str(req.body?.syndicateNumber, 'رقم القيد النقابي', { min: 4, max: 30 });
+      const nationalId = v.nationalId(req.body?.nationalId);
+      const division = v.str(req.body?.division || 'الهندسة المدنية', 'الشعبة الهندسية', { max: 80 });
+      const phone = v.phone(req.body?.phone || '01000000000');
+
+      const dupSyn = await queryOne('SELECT id FROM engineers WHERE syndicate_number = ?', [syndicateNumber]);
+      if (dupSyn) return res.status(409).json({ error: 'رقم القيد النقابي مسجل مسبقاً' });
+
+      engineerId = newId('eng');
+      const qrCode = `ENG-EGY-BEH-${syndicateNumber}-MAIN`;
+      const parts = name.replace(/^م\.\s*/, '').split(/\s+/);
+      const initials = ((parts[0]?.[0] || 'م') + (parts[1]?.[0] || 'ه')).slice(0, 2);
+
+      await withTransaction(async (tx) => {
+        await tx.execute(
+          `INSERT INTO engineers (id, name, syndicate_number, national_id, division, phone, address, governorate, center, qr_code, photo_initials)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [engineerId, name, syndicateNumber, nationalId, division, phone, `${center}، محافظة ${governorate}`, governorate, center, qrCode, initials]
+        );
+        await tx.execute(
+          `INSERT INTO users (id, email, syndicate_number, name, password_hash, role, governorate, engineer_id, is_demo, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, 'engineer', ?, ?, 0, 1, ?)`,
+          [userId, email, syndicateNumber, name, hashPassword(password), governorate, engineerId, nowIso()]
+        );
+      });
+    } else {
+      await execute(
+        `INSERT INTO users (id, email, name, password_hash, role, governorate, is_demo, is_active, created_at)
+         VALUES (?, ?, ?, ?, 'vendor', ?, 0, 1, ?)`,
+        [userId, email, name, hashPassword(password), governorate, nowIso()]
+      );
+    }
+
+    const created = await queryOne('SELECT * FROM users WHERE id = ?', [userId]);
+    const token = issueToken(created);
+    req.auth = { sub: created.id, role: created.role, adminRole: null };
+    await writeAudit(req, { action: 'AUTH_REGISTER', entity: 'user', entityId: userId, details: `تسجيل حساب جديد (${accountType}): ${email}` });
+    res.status(201).json({ token, user: serializeUser(created) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// تسجيل الدخول بالبريد الإلكتروني أو رقم القيد النقابي + كلمة المرور
+app.post('/api/auth/login', authLimiter, async (req, res, next) => {
+  try {
+    const identifier = v.str(req.body?.identifier, 'البريد الإلكتروني أو رقم القيد', { max: 120 });
+    const password = v.str(req.body?.password, 'كلمة المرور', { max: 120 });
+
+    const u = await queryOne(
+      'SELECT * FROM users WHERE (LOWER(email) = ? OR syndicate_number = ?) AND is_active = 1',
+      [identifier.toLowerCase(), identifier]
+    );
+    if (!u) {
+      return res.status(401).json({ error: 'بيانات الدخول غير صحيحة. تأكد من البريد الإلكتروني / رقم القيد وكلمة المرور.' });
+    }
+
+    if (u.locked_until && Date.parse(u.locked_until) > Date.now()) {
+      return res.status(423).json({ error: 'تم تعليق الحساب مؤقتاً لتكرار المحاولات الخاطئة. يرجى المحاولة بعد 10 دقائق.' });
+    }
+
+    if (!verifyPassword(password, u.password_hash)) {
+      const fails = Number(u.failed_attempts || 0) + 1;
+      const lockUntil = fails >= 5 ? new Date(Date.now() + 10 * 60_000).toISOString() : null;
+      await execute('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?', [fails, lockUntil, u.id]);
+      return res.status(401).json({ error: 'بيانات الدخول غير صحيحة. تأكد من البريد الإلكتروني / رقم القيد وكلمة المرور.' });
+    }
+
+    await execute('UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?', [nowIso(), u.id]);
+    const token = issueToken(u);
+    req.auth = { sub: u.id, role: u.role, adminRole: u.admin_role };
+    await writeAudit(req, { action: 'AUTH_LOGIN', entity: 'user', entityId: u.id, details: `تسجيل دخول ناجح: ${u.email}` });
+    res.json({ token, user: serializeUser(u) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/auth/me', requireAuth, async (req, res, next) => {
+  try {
+    const u = await queryOne('SELECT * FROM users WHERE id = ? AND is_active = 1', [req.auth.sub]);
+    if (!u) return res.status(401).json({ error: 'الجلسة غير صالحة' });
+    res.json({ user: serializeUser(u) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 2. التحقق الفوري من بطاقة QR الموقعة رقمياً لدى المتعاقدين ──────────────
+app.get('/api/qr/verify/:code', async (req, res, next) => {
+  try {
+    const code = v.str(req.params.code, 'رمز QR', { max: 120 });
+    const sig = req.query.sig ? String(req.query.sig) : null;
+    const signatureValid = sig ? verifyQr(code, sig) : false;
+
+    const eng = await queryOne('SELECT name, syndicate_number, division, governorate FROM engineers WHERE qr_code = ?', [code]);
+    if (eng) {
+      return res.json({
+        valid: true,
+        signatureVerified: signatureValid,
+        holderType: 'عضو أساسي (مهندس)',
+        holderName: eng.name,
+        syndicateNumberMasked: maskTail(eng.syndicate_number, 3),
+        division: eng.division,
+        governorate: eng.governorate,
+      });
+    }
+    const fam = await queryOne(
+      `SELECT f.name, f.relation, f.status, e.syndicate_number, e.governorate
+       FROM family_members f JOIN engineers e ON e.id = f.engineer_id WHERE f.qr_code = ?`,
+      [code]
+    );
+    if (fam) {
+      return res.json({
+        valid: fam.status === 'معتمد',
+        signatureVerified: signatureValid,
+        holderType: `فرد أسرة (${fam.relation})`,
+        holderName: fam.name,
+        status: fam.status,
+        syndicateNumberMasked: maskTail(fam.syndicate_number, 3),
+        governorate: fam.governorate,
+      });
+    }
+    res.status(404).json({ valid: false, error: 'رمز البطاقة غير مسجل بالمنظومة' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 3. ملف المهندس والأسرة وبطاقات QR الموقعة ───────────────────────────────
+async function resolveTargetEngineer(req) {
+  if (req.auth?.sub) {
+    const u = await queryOne('SELECT engineer_id FROM users WHERE id = ?', [req.auth.sub]);
+    if (u?.engineer_id) {
+      const e = await queryOne('SELECT * FROM engineers WHERE id = ?', [u.engineer_id]);
+      if (e) return e;
+    }
+  }
+  return queryOne('SELECT * FROM engineers LIMIT 1');
+}
+
+app.get('/api/engineer', async (req, res, next) => {
+  try {
+    const eng = await resolveTargetEngineer(req);
     if (!eng) return res.status(404).json({ error: 'Engineer not found' });
     const family = await queryAll('SELECT * FROM family_members WHERE engineer_id = ?', [eng.id]);
     res.json({
@@ -35,6 +319,7 @@ app.get('/api/engineer', async (_req, res, next) => {
       governorate: eng.governorate,
       center: eng.center,
       qrCode: eng.qr_code,
+      qrSignature: signQr(eng.qr_code),
       photoInitials: eng.photo_initials,
       familyMembers: family.map((f) => ({
         id: f.id,
@@ -42,6 +327,7 @@ app.get('/api/engineer', async (_req, res, next) => {
         relation: f.relation,
         nationalId: f.national_id,
         qrCode: f.qr_code,
+        qrSignature: signQr(f.qr_code),
         status: f.status,
         proofDocumentName: f.proof_document_name,
         birthYear: f.birth_year,
@@ -52,9 +338,19 @@ app.get('/api/engineer', async (_req, res, next) => {
   }
 });
 
-app.patch('/api/engineer', async (req, res, next) => {
+app.patch('/api/engineer', requireAuth, async (req, res, next) => {
   try {
-    const { id = 'eng-1', name, nationalId, division, phone, address, governorate, center, familyMembers } = req.body;
+    const targetEng = await resolveTargetEngineer(req);
+    const id = req.auth.role === 'admin' && req.body?.id ? req.body.id : targetEng?.id || 'eng-1';
+    const name = v.str(req.body?.name, 'الاسم', { min: 4, max: 120 });
+    const nationalId = v.nationalId(req.body?.nationalId);
+    const division = v.str(req.body?.division, 'الشعبة', { max: 80 });
+    const phone = v.phone(req.body?.phone);
+    const address = v.str(req.body?.address, 'العنوان', { max: 200 });
+    const governorate = v.str(req.body?.governorate, 'المحافظة', { max: 60 });
+    const center = v.str(req.body?.center, 'المركز', { max: 60 });
+    const { familyMembers } = req.body;
+
     await withTransaction(async (tx) => {
       await tx.execute(
         `UPDATE engineers SET name = ?, national_id = ?, division = ?, phone = ?, address = ?, governorate = ?, center = ? WHERE id = ?`,
@@ -66,37 +362,65 @@ app.patch('/api/engineer', async (req, res, next) => {
           await tx.execute(
             `INSERT INTO family_members (id, engineer_id, name, relation, national_id, qr_code, status, proof_document_name, birth_year)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [f.id, id, f.name, f.relation, f.nationalId || '', f.qrCode, f.status || 'معتمد', f.proofDocumentName || null, f.birthYear || null]
+            [
+              f.id || newId('fam'),
+              id,
+              v.str(f.name, 'اسم فرد الأسرة', { max: 120 }),
+              v.str(f.relation, 'صلة القرابة', { max: 40 }),
+              f.nationalId || '',
+              f.qrCode || `ENG-EGY-BEH-${id}-${Date.now()}`,
+              f.status || 'معتمد',
+              f.proofDocumentName || null,
+              f.birthYear || null,
+            ]
           );
         }
       }
     });
+    await writeAudit(req, { action: 'ENGINEER_PROFILE_UPDATE', entity: 'engineer', entityId: id, details: `تحديث ملف العضو والأسرة (${name})` });
     res.json({ ok: true });
   } catch (err) {
     next(err);
   }
 });
 
-app.post('/api/family', async (req, res, next) => {
+app.post('/api/family', requireAuth, async (req, res, next) => {
   try {
-    const { engineerId = 'eng-1', name, relation, nationalId, proofDocumentName } = req.body;
+    const targetEng = await resolveTargetEngineer(req);
+    const engineerId = targetEng?.id || req.body?.engineerId || 'eng-1';
+    const name = v.str(req.body?.name, 'اسم فرد الأسرة', { min: 3, max: 120 });
+    const relation = v.oneOf(req.body?.relation, 'صلة القرابة', ['زوج/زوجة', 'ابن/ابنة', 'والد/والدة']);
+    const nationalId = v.nationalId(req.body?.nationalId);
+    const proofDocumentName = v.str(req.body?.proofDocumentName || 'مستند_قرابة.pdf', 'مستند القرابة', { max: 160 });
+
     const countRow = await queryOne('SELECT COUNT(*) AS cnt FROM family_members WHERE engineer_id = ?', [engineerId]);
     const eng = await queryOne('SELECT syndicate_number FROM engineers WHERE id = ?', [engineerId]);
-    const id = `fam-${Date.now()}`;
-    const qrCode = `ENG-EGY-BEH-${eng?.syndicate_number || '482910'}-F${Number(countRow?.cnt || 0) + 1}`;
+    const id = newId('fam');
+    const qrCode = `ENG-EGY-BEH-${eng?.syndicate_number || '482910'}-F${Number(countRow?.cnt || 0) + 1}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
 
     await execute(
       `INSERT INTO family_members (id, engineer_id, name, relation, national_id, qr_code, status, proof_document_name)
        VALUES (?, ?, ?, ?, ?, ?, 'معتمد', ?)`,
-      [id, engineerId, name, relation, nationalId, qrCode, proofDocumentName || 'مستند_قرابة.pdf']
+      [id, engineerId, name, relation, nationalId, qrCode, proofDocumentName]
     );
+    await writeAudit(req, { action: 'FAMILY_MEMBER_ADD', entity: 'family_member', entityId: id, details: `إضافة فرد أسرة (${relation}): ${name}` });
 
-    res.status(201).json({ id, name, relation, nationalId, qrCode, status: 'معتمد', proofDocumentName });
+    res.status(201).json({
+      id,
+      name,
+      relation,
+      nationalId,
+      qrCode,
+      qrSignature: signQr(qrCode),
+      status: 'معتمد',
+      proofDocumentName,
+    });
   } catch (err) {
     next(err);
   }
 });
 
+// ── 4. المتعاقدون والخصومات ────────────────────────────────────────────────
 app.get('/api/vendors', async (_req, res, next) => {
   try {
     const [vendors, branches, discounts] = await Promise.all([
@@ -106,26 +430,26 @@ app.get('/api/vendors', async (_req, res, next) => {
     ]);
 
     res.json(
-      vendors.map((v) => ({
-        id: v.id,
-        code: v.code,
-        name: v.name,
-        sector: v.sector,
-        category: v.category,
-        description: v.description,
-        commercialRegister: v.commercial_register,
-        taxCard: v.tax_card,
-        contactPhone: v.contact_phone,
-        whatsappNumber: v.whatsapp_number,
-        status: v.status,
-        signedContractFile: v.signed_contract_file,
-        reviewerNote: v.reviewer_note,
-        createdAt: v.created_at,
+      vendors.map((vn) => ({
+        id: vn.id,
+        code: vn.code,
+        name: vn.name,
+        sector: vn.sector,
+        category: vn.category,
+        description: vn.description,
+        commercialRegister: vn.commercial_register,
+        taxCard: vn.tax_card,
+        contactPhone: vn.contact_phone,
+        whatsappNumber: vn.whatsapp_number,
+        status: vn.status,
+        signedContractFile: vn.signed_contract_file,
+        reviewerNote: vn.reviewer_note,
+        createdAt: vn.created_at,
         branches: branches
-          .filter((b) => b.vendor_id === v.id)
+          .filter((b) => b.vendor_id === vn.id)
           .map((b) => ({ id: b.id, governorate: b.governorate, center: b.center, address: b.address, phone: b.phone })),
         discounts: discounts
-          .filter((d) => d.vendor_id === v.id)
+          .filter((d) => d.vendor_id === vn.id)
           .map((d) => ({ id: d.id, serviceName: d.service_name, discountPercent: d.discount_percent, terms: d.terms })),
       }))
     );
@@ -134,9 +458,31 @@ app.get('/api/vendors', async (_req, res, next) => {
   }
 });
 
-app.post('/api/vendors', async (req, res, next) => {
+app.post('/api/vendors', requireAuth, async (req, res, next) => {
   try {
-    const v = req.body;
+    const vn = req.body || {};
+    const id = v.str(vn.id || newId('vnd'), 'معرف المورد', { max: 80 });
+    const code = v.str(vn.code || `VND-${Date.now().toString(36).toUpperCase()}`, 'كود المورد', { max: 40 });
+    const name = v.str(vn.name, 'اسم المنشأة', { min: 3, max: 160 });
+    const sector = v.oneOf(vn.sector, 'القطاع', ['medical', 'commercial']);
+    const category = v.str(vn.category, 'التصنيف', { max: 100 });
+    const description = v.str(vn.description, 'وصف المنشأة', { max: 500 });
+    const cr = v.str(vn.commercialRegister, 'السجل التجاري', { max: 60 });
+    const tc = v.str(vn.taxCard, 'البطاقة الضريبية', { max: 60 });
+    const contactPhone = v.str(vn.contactPhone, 'رقم التواصل', { max: 30 });
+    const whatsappNumber = v.str(vn.whatsappNumber || contactPhone, 'رقم واتساب', { max: 30 });
+    // لا يمكن للمورد نشر نفسه مباشرة كـ live — يلزم اعتماد مسؤول التعاقدات
+    const requestedStatus = v.oneOf(vn.status || 'pending_review', 'الحالة', [
+      'draft',
+      'completing',
+      'awaiting_signature',
+      'pending_review',
+      'live',
+      'needs_revision',
+    ]);
+    const safeStatus =
+      requestedStatus === 'live' && !hasPerm(req.auth, 'vendors.review') ? 'pending_review' : requestedStatus;
+
     await withTransaction(async (tx) => {
       await tx.execute(
         `INSERT INTO vendors (id, code, name, sector, category, description, commercial_register, tax_card, contact_phone, whatsapp_number, status, signed_contract_file, created_at)
@@ -144,56 +490,46 @@ app.post('/api/vendors', async (req, res, next) => {
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, sector=excluded.sector, category=excluded.category,
            description=excluded.description, status=excluded.status, signed_contract_file=excluded.signed_contract_file`,
-        [
-          v.id,
-          v.code,
-          v.name,
-          v.sector,
-          v.category,
-          v.description,
-          v.commercialRegister,
-          v.taxCard,
-          v.contactPhone,
-          v.whatsappNumber,
-          v.status,
-          v.signedContractFile || null,
-          v.createdAt,
-        ]
+        [id, code, name, sector, category, description, cr, tc, contactPhone, whatsappNumber, safeStatus, vn.signedContractFile || null, vn.createdAt || today()]
       );
 
-      await tx.execute('DELETE FROM vendor_branches WHERE vendor_id = ?', [v.id]);
-      for (const b of v.branches || []) {
+      await tx.execute('DELETE FROM vendor_branches WHERE vendor_id = ?', [id]);
+      for (const b of vn.branches || []) {
         await tx.execute(
           'INSERT INTO vendor_branches (id, vendor_id, governorate, center, address, phone) VALUES (?, ?, ?, ?, ?, ?)',
-          [b.id, v.id, b.governorate, b.center, b.address, b.phone]
+          [b.id || newId('br'), id, b.governorate, b.center, b.address, b.phone || contactPhone]
         );
       }
 
-      await tx.execute('DELETE FROM vendor_discounts WHERE vendor_id = ?', [v.id]);
-      for (const d of v.discounts || []) {
+      await tx.execute('DELETE FROM vendor_discounts WHERE vendor_id = ?', [id]);
+      for (const d of vn.discounts || []) {
         await tx.execute(
           'INSERT INTO vendor_discounts (id, vendor_id, service_name, discount_percent, terms) VALUES (?, ?, ?, ?, ?)',
-          [d.id, v.id, d.serviceName, d.discountPercent, d.terms]
+          [d.id || newId('dsc'), id, d.serviceName, v.int(d.discountPercent, 'نسبة الخصم', { min: 1, max: 95 }), d.terms]
         );
       }
     });
-    res.status(201).json(v);
+    await writeAudit(req, { action: 'VENDOR_SUBMIT', entity: 'vendor', entityId: id, details: `تسجيل/تحديث مورد: ${name} (${safeStatus})` });
+    res.status(201).json({ ...vn, id, code, status: safeStatus });
   } catch (err) {
     next(err);
   }
 });
 
-app.patch('/api/vendors/:id/status', async (req, res, next) => {
+app.patch('/api/vendors/:id/status', requirePerm('vendors.review'), async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status, reviewerNote } = req.body;
+    const status = v.oneOf(req.body?.status, 'حالة الاعتماد', ['live', 'needs_revision', 'pending_review', 'draft']);
+    const reviewerNote = v.str(req.body?.reviewerNote || '', 'ملاحظة المراجع', { max: 400, optional: true });
     await execute('UPDATE vendors SET status = ?, reviewer_note = ? WHERE id = ?', [status, reviewerNote || null, id]);
+    await writeAudit(req, { action: `VENDOR_STATUS_${status.toUpperCase()}`, entity: 'vendor', entityId: id, details: reviewerNote || `تغيير حالة المورد إلى ${status}` });
     res.json({ ok: true, id, status });
   } catch (err) {
     next(err);
   }
 });
 
+// ── 5. البلاغات والترشيحات ────────────────────────────────────────────────
 app.get('/api/reports', async (_req, res, next) => {
   try {
     const rows = await queryAll('SELECT * FROM non_compliance_reports ORDER BY date DESC');
@@ -216,25 +552,39 @@ app.get('/api/reports', async (_req, res, next) => {
   }
 });
 
-app.post('/api/reports', async (req, res, next) => {
+app.post('/api/reports', requireAuth, async (req, res, next) => {
   try {
-    const r = req.body;
-    const id = `rep-${Date.now()}`;
-    const date = new Date().toISOString().split('T')[0];
+    const r = req.body || {};
+    const id = newId('rep');
+    const date = today();
+    const vendorName = v.str(r.vendorName, 'اسم المورد', { max: 160 });
+    const details = v.str(r.details, 'تفاصيل البلاغ', { min: 5, max: 600 });
     await execute(
       `INSERT INTO non_compliance_reports (id, vendor_id, vendor_name, reporter_name, syndicate_number, governorate, center, details, date, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'جديد')`,
-      [id, r.vendorId, r.vendorName, r.reporterName, r.syndicateNumber, r.governorate, r.center, r.details, date]
+      [
+        id,
+        v.str(r.vendorId, 'معرف المورد', { max: 80 }),
+        vendorName,
+        v.str(r.reporterName || 'عضو نقابة', 'اسم المُبلّغ', { max: 120 }),
+        v.str(r.syndicateNumber || '-', 'رقم القيد', { max: 40 }),
+        v.str(r.governorate || 'البحيرة', 'المحافظة', { max: 60 }),
+        v.str(r.center || 'دمنهور', 'المركز', { max: 60 }),
+        details,
+        date,
+      ]
     );
+    await writeAudit(req, { action: 'REPORT_CREATE', entity: 'report', entityId: id, details: `بلاغ ضد: ${vendorName}` });
     res.status(201).json({ ...r, id, date, status: 'جديد' });
   } catch (err) {
     next(err);
   }
 });
 
-app.patch('/api/reports/:id/resolve', async (req, res, next) => {
+app.patch('/api/reports/:id/resolve', requirePerm('reports.manage'), async (req, res, next) => {
   try {
     await execute("UPDATE non_compliance_reports SET status = 'تمت المعالجة' WHERE id = ?", [req.params.id]);
+    await writeAudit(req, { action: 'REPORT_RESOLVE', entity: 'report', entityId: req.params.id, details: 'معالجة وإغلاق بلاغ عدم التزام' });
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -261,17 +611,47 @@ app.get('/api/suggestions', async (_req, res, next) => {
   }
 });
 
-app.post('/api/suggestions', async (req, res, next) => {
+app.post('/api/suggestions', requireAuth, async (req, res, next) => {
   try {
-    const s = req.body;
-    const id = `sug-${Date.now()}`;
-    const date = new Date().toISOString().split('T')[0];
+    const s = req.body || {};
+    const id = newId('sug');
+    const date = today();
+    const name = v.str(s.name, 'اسم الجهة المقترحة', { min: 2, max: 160 });
     await execute(
       `INSERT INTO suggested_vendors (id, name, category, governorate, center, phone, suggested_by, date)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, s.name, s.category, s.governorate, s.center, s.phone, s.suggestedBy, date]
+      [
+        id,
+        name,
+        v.str(s.category || 'عام', 'التصنيف', { max: 80 }),
+        v.str(s.governorate || 'البحيرة', 'المحافظة', { max: 60 }),
+        v.str(s.center || 'دمنهور', 'المركز', { max: 60 }),
+        v.str(s.phone || 'غير محدد', 'الهاتف', { max: 40 }),
+        v.str(s.suggestedBy || 'عضو نقابة', 'مقترح من', { max: 120 }),
+        date,
+      ]
     );
+    await writeAudit(req, { action: 'SUGGESTION_CREATE', entity: 'suggestion', entityId: id, details: `ترشيح مورد: ${name}` });
     res.status(201).json({ ...s, id, date });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 6. اللجان والفعاليات ──────────────────────────────────────────────────
+app.get('/api/committees', async (_req, res, next) => {
+  try {
+    const rows = await queryAll('SELECT * FROM committees ORDER BY created_at ASC');
+    res.json(
+      rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        chairperson: c.chairperson,
+        description: c.description,
+        achievements: JSON.parse(c.achievements || '[]'),
+        whatsappInquiryCode: c.whatsapp_code,
+      }))
+    );
   } catch (err) {
     next(err);
   }
@@ -279,7 +659,7 @@ app.post('/api/suggestions', async (req, res, next) => {
 
 app.get('/api/events', async (_req, res, next) => {
   try {
-    const rows = await queryAll('SELECT * FROM events');
+    const rows = await queryAll('SELECT * FROM events ORDER BY date ASC');
     res.json(
       rows.map((e) => ({
         id: e.id,
@@ -302,19 +682,603 @@ app.get('/api/events', async (_req, res, next) => {
   }
 });
 
-app.post('/api/events/:id/book', async (req, res, next) => {
+app.post('/api/events', requirePerm('events.manage'), async (req, res, next) => {
   try {
-    await execute('UPDATE events SET seats_booked = seats_booked + 1 WHERE id = ? AND seats_booked < seats_total', [
-      req.params.id,
-    ]);
+    const ev = req.body || {};
+    if (req.auth.adminRole === 'committee_editor' && req.auth.committeeId && ev.committeeId !== req.auth.committeeId) {
+      return res.status(403).json({ error: 'يمكن لمسؤول اللجنة إضافة فعاليات للجنته المخصصة فقط' });
+    }
+    const id = newId('ev');
+    const title = v.str(ev.title, 'عنوان الفعالية', { min: 5, max: 180 });
+    const committeeId = v.str(ev.committeeId || req.auth.committeeId || 'com-sci', 'اللجنة', { max: 60 });
+    const com = await queryOne('SELECT name FROM committees WHERE id = ?', [committeeId]);
+    const committeeName = com?.name || ev.committeeName || 'اللجنة العلمية والتدريب';
+    const governorate = v.str(ev.governorate || req.auth.gov || 'البحيرة', 'المحافظة', { max: 60 });
+    const center = v.str(ev.center || 'دمنهور', 'المركز', { max: 60 });
+    const date = v.date(ev.date || today(), 'تاريخ الفعالية', { optional: false });
+    const time = v.str(ev.time || '05:00 مساءً', 'الموعد', { max: 40 });
+    const location = v.str(ev.location || 'مقر النقابة بدمنهور', 'المكان', { max: 180 });
+    const bookingMethod = v.str(ev.bookingMethod || 'حجز مجاني بإبراز بطاقة QR', 'طريقة الحجز', { max: 200 });
+    const seatsTotal = v.int(ev.seatsTotal || 100, 'إجمالي المقاعد', { min: 5, max: 5000 });
+    const code = v.str(ev.code || `EVT-${Date.now().toString(36).slice(-4).toUpperCase()}`, 'الكود', { max: 40 });
+
+    await execute(
+      `INSERT INTO events (id, title, committee_id, committee_name, governorate, center, date, time, location, booking_method, seats_total, seats_booked, code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      [id, title, committeeId, committeeName, governorate, center, date, time, location, bookingMethod, seatsTotal, code]
+    );
+    await writeAudit(req, { action: 'EVENT_CREATE', entity: 'event', entityId: id, details: `إضافة فعالية: ${title}` });
+    res.status(201).json({ id, title, committeeId, committeeName, governorate, center, date, time, location, bookingMethod, seatsTotal, seatsBooked: 0, code });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/events/:id/book', requireAuth, async (req, res, next) => {
+  try {
+    const eventId = req.params.id;
+    const userId = req.auth.sub;
+    const existing = await queryOne('SELECT id FROM event_bookings WHERE event_id = ? AND user_id = ?', [eventId, userId]);
+    if (existing) return res.json({ ok: true, alreadyBooked: true });
+
+    await withTransaction(async (tx) => {
+      await tx.execute('INSERT INTO event_bookings (id, event_id, user_id, created_at) VALUES (?, ?, ?, ?)', [
+        newId('bk'),
+        eventId,
+        userId,
+        nowIso(),
+      ]);
+      await tx.execute('UPDATE events SET seats_booked = seats_booked + 1 WHERE id = ? AND seats_booked < seats_total', [eventId]);
+    });
+    await writeAudit(req, { action: 'EVENT_BOOK', entity: 'event', entityId: eventId, details: 'حجز مقعد مجاني في فعالية' });
     res.json({ ok: true });
   } catch (err) {
     next(err);
   }
 });
 
-// ── AI Assistant Endpoint (Gemini API + Smart SQL Fallback) ─────────────────
-app.post('/api/ai/assist', async (req, res, next) => {
+// ── 7. إدارة المحتوى الموحد ودورة الاعتماد وإيقاف المنتهي تلقائياً ───────────
+function mapContentItem(row) {
+  let parsed = {};
+  try {
+    parsed = JSON.parse(row.data || '{}');
+  } catch { /* ignore */ }
+  let aiReview = null;
+  try {
+    aiReview = row.ai_review ? JSON.parse(row.ai_review) : null;
+  } catch { /* ignore */ }
+
+  return {
+    id: row.id,
+    type: row.type,
+    title: row.title,
+    category: row.category,
+    governorate: row.governorate || 'البحيرة',
+    center: row.center || 'دمنهور',
+    committeeId: row.committee_id || undefined,
+    code: row.code || `CNT-${row.id.slice(-4).toUpperCase()}`,
+    status: row.status,
+    expiresAt: row.expires_at || undefined,
+    isExpired: Boolean(row.expires_at && row.expires_at < today()),
+    reviewerNote: row.reviewer_note || undefined,
+    aiReview,
+    createdAt: row.created_at,
+    data: parsed,
+  };
+}
+
+app.get('/api/content', async (req, res, next) => {
+  try {
+    const rows = await queryAll('SELECT * FROM content_items ORDER BY created_at DESC');
+    const items = rows.map(mapContentItem);
+    const activePublished = items.filter((i) => i.status === 'published' && !i.isExpired);
+
+    const news = activePublished
+      .filter((i) => i.type === 'news')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        summary: i.data.summary || '',
+        date: i.data.date || i.createdAt.slice(0, 10),
+        governorate: i.governorate,
+        category: i.category || 'أخبار النقابة',
+        committeeId: i.committeeId,
+      }));
+
+    const education = activePublished
+      .filter((i) => i.type === 'education')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        stage: i.data.stage || i.category || 'الإعدادية',
+        subject: i.data.subject || '',
+        description: i.data.description || '',
+        code: i.code,
+      }));
+
+    const honorRoll = activePublished
+      .filter((i) => i.type === 'honor')
+      .map((i) => ({
+        id: i.id,
+        studentName: i.data.studentName || i.title,
+        engineerParent: i.data.engineerParent || '',
+        governorate: i.governorate,
+        achievement: i.data.achievement || '',
+        category: i.category || 'تفوق علمي',
+        year: i.data.year || '2026',
+      }));
+
+    const library = activePublished
+      .filter((i) => i.type === 'library')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        type: i.category || 'كود هندسي',
+        division: i.data.division || 'عام',
+        governorate: i.governorate,
+        description: i.data.description || '',
+        license: i.data.license || 'مراعاة حقوق النشر',
+        downloadable: Boolean(i.data.downloadable),
+        code: i.code,
+      }));
+
+    const jobs = activePublished
+      .filter((i) => i.type === 'job')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        organization: i.data.organization || '',
+        kind: i.data.kind || i.category || 'وظيفة',
+        governorate: i.governorate,
+        center: i.center,
+        deadline: i.expiresAt || i.data.deadline || '',
+        requirements: i.data.requirements || '',
+        howToApply: i.data.howToApply || '',
+        externalUrl: i.data.externalUrl || undefined,
+        code: i.code,
+      }));
+
+    const tenders = activePublished
+      .filter((i) => i.type === 'tender')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        entity: i.data.entity || '',
+        kind: i.data.kind || i.category || 'مناقصة جهة/مصنع',
+        specialization: i.data.specialization || '',
+        governorate: i.governorate,
+        center: i.center,
+        deadline: i.expiresAt || i.data.deadline || '',
+        details: i.data.details || '',
+        code: i.code,
+      }));
+
+    const social = activePublished
+      .filter((i) => i.type === 'social')
+      .map((i) => ({
+        id: i.id,
+        title: i.title,
+        kind: i.data.kind || i.category || 'رحلة عائلية',
+        governorate: i.governorate,
+        date: i.data.date || '',
+        details: i.data.details || '',
+        discountOrBenefit: i.data.discountOrBenefit || '',
+        code: i.code,
+      }));
+
+    const includeAll = hasPerm(req.auth, 'content.manage') || hasPerm(req.auth, 'content.approve');
+    res.json({
+      news,
+      education,
+      honorRoll,
+      library,
+      jobs,
+      tenders,
+      social,
+      adminItems: includeAll ? items : undefined,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/content', requirePerm('content.manage'), async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const type = v.oneOf(body.type, 'نوع المحتوى', ['news', 'education', 'honor', 'library', 'job', 'tender', 'social']);
+    const title = v.str(body.title, 'العنوان', { min: 5, max: 200 });
+    const category = v.str(body.category || 'عام', 'التصنيف', { max: 80 });
+    const governorate = v.str(body.governorate || req.auth.gov || 'البحيرة', 'المحافظة', { max: 60 });
+    const center = v.str(body.center || 'دمنهور', 'المركز', { max: 60, optional: true });
+    let committeeId = body.committeeId || req.auth.committeeId || null;
+
+    // تقييد محرر اللجنة بلجنته فقط وإجبار المحتوى على المرور بدورة المراجعة والاعتماد
+    if (req.auth.adminRole === 'committee_editor') {
+      committeeId = req.auth.committeeId || committeeId;
+    }
+
+    const expiresAt = v.date(body.expiresAt, 'تاريخ انتهاء الصلاحية', { optional: true });
+    const summaryText = body.summary || body.data?.summary || body.data?.description || body.data?.requirements || '';
+    const aiCheck = await checkContentQualityAndDuplicates({ title, summary: summaryText, type, expiresAt });
+
+    const canDirectPublish = hasPerm(req.auth, 'content.approve') && body.publishImmediately === true && !aiCheck.duplicateFound;
+    const status = canDirectPublish ? 'published' : 'pending_review';
+    const id = newId(type);
+    const code = v.str(body.code || `${type.slice(0, 3).toUpperCase()}-${Date.now().toString(36).slice(-4).toUpperCase()}`, 'الكود', { max: 40 });
+    const now = nowIso();
+
+    const payloadData = {
+      ...(body.data || {}),
+      summary: body.summary || body.data?.summary || '',
+      description: body.description || body.data?.description || body.summary || '',
+      date: today(),
+    };
+
+    await execute(
+      `INSERT INTO content_items (id, type, title, category, governorate, center, committee_id, code, data, status, expires_at, created_by, approved_by, ai_review, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        type,
+        title,
+        category,
+        governorate,
+        center || null,
+        committeeId,
+        code,
+        JSON.stringify(payloadData),
+        status,
+        expiresAt,
+        req.auth.sub,
+        canDirectPublish ? req.auth.sub : null,
+        JSON.stringify(aiCheck),
+        now,
+        now,
+      ]
+    );
+    await writeAudit(req, {
+      action: `CONTENT_CREATE_${status.toUpperCase()}`,
+      entity: 'content_item',
+      entityId: id,
+      details: `[${type}] ${title} (${status})`,
+    });
+
+    const row = await queryOne('SELECT * FROM content_items WHERE id = ?', [id]);
+    res.status(201).json({ item: mapContentItem(row), aiReview: aiCheck });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/content/:id/status', requirePerm('content.approve'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const status = v.oneOf(req.body?.status, 'الحالة', ['published', 'rejected', 'archived', 'pending_review']);
+    const reviewerNote = v.str(req.body?.reviewerNote || '', 'ملاحظة المراجع', { max: 400, optional: true });
+    const expiresAt = req.body?.expiresAt !== undefined ? v.date(req.body.expiresAt, 'تاريخ الانتهاء', { optional: true }) : undefined;
+
+    if (expiresAt !== undefined) {
+      await execute(
+        'UPDATE content_items SET status = ?, reviewer_note = ?, approved_by = ?, expires_at = ?, updated_at = ? WHERE id = ?',
+        [status, reviewerNote || null, req.auth.sub, expiresAt, nowIso(), id]
+      );
+    } else {
+      await execute(
+        'UPDATE content_items SET status = ?, reviewer_note = ?, approved_by = ?, updated_at = ? WHERE id = ?',
+        [status, reviewerNote || null, req.auth.sub, nowIso(), id]
+      );
+    }
+    await writeAudit(req, {
+      action: `CONTENT_STATUS_${status.toUpperCase()}`,
+      entity: 'content_item',
+      entityId: id,
+      details: reviewerNote || `تحديث حالة المحتوى إلى ${status}`,
+    });
+    res.json({ ok: true, id, status });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 8. دليل الرواتب المهنية الاسترشادي (المادة 5 بند 6) ─────────────────────
+function calcStats(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  const sum = sorted.reduce((acc, x) => acc + x, 0);
+  const mean = Math.round(sum / n);
+  const mid = Math.floor(n / 2);
+  const median = n % 2 === 0 ? Math.round((sorted[mid - 1] + sorted[mid]) / 2) : sorted[mid];
+  const p25 = sorted[Math.floor(n * 0.25)];
+  const p75 = sorted[Math.min(n - 1, Math.floor(n * 0.75))];
+  return { count: n, min: sorted[0], p25, median, mean, p75, max: sorted[n - 1] };
+}
+
+app.get('/api/salaries', async (req, res, next) => {
+  try {
+    const { division = 'الكل', experienceBand = 'الكل', governorate = 'الكل' } = req.query;
+    const allRows = await queryAll('SELECT * FROM salary_samples');
+
+    const filtered = allRows.filter((r) => {
+      if (division !== 'الكل' && r.division !== division) return false;
+      if (experienceBand !== 'الكل' && r.experience_band !== experienceBand) return false;
+      if (governorate !== 'الكل' && r.governorate !== governorate) return false;
+      return true;
+    });
+
+    // تجميع حسب الشعبة والمستوى لعرض جدول مقارن واضح
+    const groupsMap = new Map();
+    for (const r of filtered) {
+      const key = `${r.division}||${r.experience_band}`;
+      if (!groupsMap.has(key)) {
+        groupsMap.set(key, { division: r.division, experienceBand: r.experience_band, values: [] });
+      }
+      groupsMap.get(key).values.push(Number(r.monthly_salary));
+    }
+
+    const breakdown = Array.from(groupsMap.values()).map((g) => ({
+      division: g.division,
+      experienceBand: g.experienceBand,
+      ...calcStats(g.values),
+    }));
+
+    const overall = calcStats(filtered.map((r) => Number(r.monthly_salary)));
+    const divisions = [...new Set(allRows.map((r) => r.division))];
+    const experienceBands = [...new Set(allRows.map((r) => r.experience_band))];
+    const governorates = [...new Set(allRows.map((r) => r.governorate))];
+
+    res.json({
+      overall,
+      breakdown,
+      filters: { divisions, experienceBands, governorates },
+      methodology: {
+        source: 'بيانات استرشادية تجريبية مجهولة الهوية بالكامل — نموذج مسابقة «رواد الهندسة الرقمية» بنقابة المهندسين بالبحيرة',
+        collectionPeriod: 'نوفمبر 2026',
+        totalSampleSize: allRows.length,
+        filteredSampleSize: filtered.length,
+        statisticalMethod:
+          'حساب المتوسط الحسابي (Mean)، والوسيط الإحصائي (Median - القيمة الوسطى الأقل تأثراً بالقيم المتطرفة)، والنطاق الربيعي (P25–P75) والحدين الأدنى والأعلى بالجنيه المصري شهرياً.',
+        disclaimer:
+          'تنبيه منهجي إلزامي (المادة الخامسة - بند 6): هذه الأرقام تقديرات استرشادية تقريبية مبنية على عينة تجريبية ولا تُعد حقائق مؤكدة أو جدول أجور إلزامياً.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 9. التواصل والشكاوى والمقترحات واسأل خبيراً (Tickets) ────────────────────
+app.get('/api/tickets', requireAuth, async (req, res, next) => {
+  try {
+    const canManage = hasPerm(req.auth, 'tickets.manage');
+    const rows = canManage
+      ? await queryAll('SELECT * FROM tickets ORDER BY created_at DESC')
+      : await queryAll('SELECT * FROM tickets WHERE user_id = ? ORDER BY created_at DESC', [req.auth.sub]);
+
+    res.json(
+      rows.map((t) => ({
+        id: t.id,
+        userId: t.user_id,
+        kind: t.kind,
+        subject: t.subject,
+        body: t.body,
+        governorate: t.governorate,
+        center: t.center,
+        status: t.status,
+        priority: t.priority,
+        aiTriage: t.ai_triage,
+        response: t.response,
+        createdAt: t.created_at,
+        updatedAt: t.updated_at,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/tickets', requireAuth, async (req, res, next) => {
+  try {
+    const kind = v.oneOf(req.body?.kind || 'inquiry', 'نوع الرسالة', ['inquiry', 'complaint', 'suggestion', 'expert']);
+    const subject = v.str(req.body?.subject, 'الموضوع', { min: 4, max: 160 });
+    const body = v.str(req.body?.body, 'التفاصيل', { min: 8, max: 1200 });
+    const governorate = v.str(req.body?.governorate || 'البحيرة', 'المحافظة', { max: 60 });
+    const center = v.str(req.body?.center || 'دمنهور', 'المركز', { max: 60 });
+    const id = newId('tkt');
+    const now = nowIso();
+    const priority = /عاجل|رفض|مشكلة|طوارئ/.test(`${subject} ${body}`) ? 'عاجل' : 'متوسط';
+
+    await execute(
+      `INSERT INTO tickets (id, user_id, kind, subject, body, governorate, center, status, priority, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+      [id, req.auth.sub, kind, subject, body, governorate, center, priority, now, now]
+    );
+    await writeAudit(req, { action: 'TICKET_CREATE', entity: 'ticket', entityId: id, details: `[${kind}] ${subject}` });
+
+    res.status(201).json({
+      id,
+      userId: req.auth.sub,
+      kind,
+      subject,
+      body,
+      governorate,
+      center,
+      status: 'new',
+      priority,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/tickets/:id', requirePerm('tickets.manage'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const status = v.oneOf(req.body?.status || 'resolved', 'حالة التذكرة', ['new', 'in_progress', 'resolved', 'closed']);
+    const response = v.str(req.body?.response || '', 'رد النقابة', { max: 1000, optional: true });
+    const tkt = await queryOne('SELECT * FROM tickets WHERE id = ?', [id]);
+    if (!tkt) return res.status(404).json({ error: 'التذكرة غير موجودة' });
+
+    await execute('UPDATE tickets SET status = ?, response = ?, updated_at = ? WHERE id = ?', [
+      status,
+      response || tkt.response,
+      nowIso(),
+      id,
+    ]);
+
+    if (response) {
+      await execute(
+        `INSERT INTO notifications (id, user_id, kind, title, body, governorate, created_by, created_at)
+         VALUES (?, ?, 'info', ?, ?, ?, ?, ?)`,
+        [newId('notif'), tkt.user_id, `رد النقابة على: ${tkt.subject}`, response, tkt.governorate || 'البحيرة', req.auth.sub, nowIso()]
+      );
+    }
+    await writeAudit(req, { action: 'TICKET_RESPOND', entity: 'ticket', entityId: id, details: `تحديث التذكرة (${status})` });
+    res.json({ ok: true, id, status, response });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 10. الإشعارات ─────────────────────────────────────────────────────────
+app.get('/api/notifications', async (req, res, next) => {
+  try {
+    const userId = req.auth?.sub || 'usr-eng-1';
+    const rows = await queryAll(
+      'SELECT * FROM notifications WHERE user_id IS NULL OR user_id = ? ORDER BY created_at DESC',
+      [userId]
+    );
+    const reads = await queryAll('SELECT notification_id FROM notification_reads WHERE user_id = ?', [userId]);
+    const readSet = new Set(reads.map((r) => r.notification_id));
+    const todayStr = today();
+
+    res.json(
+      rows
+        .filter((n) => !n.expires_at || n.expires_at >= todayStr)
+        .map((n) => ({
+          id: n.id,
+          kind: n.kind,
+          title: n.title,
+          body: n.body,
+          date: n.created_at.slice(0, 10),
+          expiresAt: n.expires_at || undefined,
+          read: readSet.has(n.id),
+        }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/notifications', requirePerm('notifications.send'), async (req, res, next) => {
+  try {
+    const kind = v.oneOf(req.body?.kind || 'info', 'نوع الإشعار', ['info', 'success', 'warning', 'event', 'report', 'family']);
+    const title = v.str(req.body?.title, 'عنوان الإشعار', { min: 3, max: 140 });
+    const body = v.str(req.body?.body, 'نص الإشعار', { min: 5, max: 600 });
+    const governorate = v.str(req.body?.governorate || 'البحيرة', 'المحافظة', { max: 60 });
+    const expiresAt = v.date(req.body?.expiresAt, 'تاريخ انتهاء الإشعار', { optional: true });
+    const id = newId('notif');
+
+    await execute(
+      `INSERT INTO notifications (id, user_id, kind, title, body, governorate, expires_at, created_by, created_at)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, kind, title, body, governorate, expiresAt, req.auth.sub, nowIso()]
+    );
+    await writeAudit(req, { action: 'NOTIFICATION_BROADCAST', entity: 'notification', entityId: id, details: title });
+    res.status(201).json({ id, kind, title, body, date: today(), expiresAt, read: false });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/notifications/:id/read', requireAuth, async (req, res, next) => {
+  try {
+    await execute(
+      'INSERT INTO notification_reads (notification_id, user_id, read_at) VALUES (?, ?, ?) ON CONFLICT(notification_id, user_id) DO NOTHING',
+      [req.params.id, req.auth.sub, nowIso()]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 11. البحث الذكي الموحد عبر كافة أقسام البوابة (المادة 4 أولاً) ────────────
+app.get('/api/search', async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    if (!q) return res.json([]);
+    const tokens = q.split(/\s+/);
+    const todayStr = today();
+
+    const [vendors, discounts, events, contentRows] = await Promise.all([
+      queryAll("SELECT id, code, name, sector, category, description FROM vendors WHERE status = 'live'"),
+      queryAll('SELECT vendor_id, service_name, discount_percent FROM vendor_discounts'),
+      queryAll('SELECT id, title, committee_name, governorate, center, date, code FROM events'),
+      queryAll("SELECT id, type, title, category, governorate, code, data, expires_at FROM content_items WHERE status = 'published'"),
+    ]);
+
+    const pool = [];
+    for (const vn of vendors) {
+      const vd = discounts.filter((d) => d.vendor_id === vn.id);
+      const maxD = Math.max(0, ...vd.map((d) => d.discount_percent));
+      pool.push({
+        id: vn.id,
+        section: 'discounts',
+        sectionLabel: vn.sector === 'medical' ? 'الخصومات الطبية' : 'الخصومات التجارية',
+        title: vn.name,
+        subtitle: `${vn.category} — خصم حتى ${maxD}%`,
+        code: vn.code,
+        hay: `${vn.name} ${vn.category} ${vn.description} ${vd.map((d) => d.service_name).join(' ')}`.toLowerCase(),
+      });
+    }
+    for (const ev of events) {
+      pool.push({
+        id: ev.id,
+        section: 'committees',
+        sectionLabel: 'اللجان والفعاليات',
+        title: ev.title,
+        subtitle: `${ev.committee_name} • ${ev.date} (${ev.center})`,
+        code: ev.code,
+        hay: `${ev.title} ${ev.committee_name} ${ev.governorate} ${ev.center}`.toLowerCase(),
+      });
+    }
+    const sectionMap = {
+      news: ['committees', 'الأخبار والإعلانات'],
+      education: ['education', 'المنصة التعليمية'],
+      honor: ['education', 'لوحة الشرف'],
+      library: ['library', 'المكتبة الرقمية'],
+      job: ['jobs', 'الوظائف والتدريب'],
+      tender: ['tenders', 'المناقصات B2B'],
+      social: ['social', 'الرحلات والتطوع'],
+    };
+    for (const c of contentRows) {
+      if (c.expires_at && c.expires_at < todayStr) continue;
+      const [sec, label] = sectionMap[c.type] || ['home', 'الخدمات'];
+      pool.push({
+        id: c.id,
+        section: sec,
+        sectionLabel: label,
+        title: c.title,
+        subtitle: `${c.category || ''} • ${c.governorate || 'البحيرة'}`,
+        code: c.code || '',
+        hay: `${c.title} ${c.category || ''} ${c.data || ''}`.toLowerCase(),
+      });
+    }
+
+    const matched = pool.filter((item) => tokens.every((tk) => item.hay.includes(tk))).slice(0, 15);
+    res.json(matched.map(({ hay: _h, ...rest }) => rest));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 12. نقطة نهاية الذكاء الاصطناعي المسؤول (Responsible AI Endpoint) ─────────
+const aiLimiter = rateLimit({ windowMs: 60_000, max: 25 });
+
+app.post('/api/ai/assist', aiLimiter, async (req, res, next) => {
   try {
     const {
       mode = 'member',
@@ -324,130 +1288,158 @@ app.post('/api/ai/assist', async (req, res, next) => {
       contextData = null,
     } = req.body || {};
 
-    if (!String(prompt).trim()) {
-      return res.status(400).json({ error: 'Prompt is required' });
+    if (!String(prompt).trim() && mode !== 'content_review') {
+      return res.status(400).json({ error: 'النص المطلوب فارغ' });
+    }
+    if (['admin_reply', 'report_triage', 'content_review'].includes(mode) && !hasPerm(req.auth, 'ai.admin')) {
+      return res.status(403).json({ error: 'هذه الأداة مخصصة لموظفي الإدارة المعتمدين' });
     }
 
-    // Fetch live grounded context from SQL DB
-    const [vendors, branches, discounts, events] = await Promise.all([
-      queryAll("SELECT id, code, name, sector, category, whatsapp_number FROM vendors WHERE status = 'live'"),
-      queryAll('SELECT vendor_id, governorate, center, address, phone FROM vendor_branches'),
-      queryAll('SELECT vendor_id, service_name, discount_percent, terms FROM vendor_discounts'),
-      queryAll('SELECT title, committee_name, governorate, center, date, time, location, seats_total, seats_booked, code FROM events'),
-    ]);
-
-    const enrichedVendors = vendors.map((v) => ({
-      name: v.name,
-      code: v.code,
-      category: v.category,
-      sector: v.sector === 'medical' ? 'طبي' : 'تجاري',
-      branches: branches.filter((b) => b.vendor_id === v.id),
-      discounts: discounts.filter((d) => d.vendor_id === v.id),
-    }));
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      const systemInstruction =
-        mode === 'admin_reply'
-          ? `أنت موظف خدمة أعضاء محترف في نقابة المهندسين المصرية. صغ رد واتساب مهذب ومختصر ومنظم بالعربية يتضمن الكود والخصم والمكان والشروط، مع التأكيد على أن المنصة غير مالية والتحقق يتم ببطاقة QR فقط.`
-          : mode === 'report_triage'
-          ? `أنت مراقب جودة التعاقدات في نقابة المهندسين المصرية. حلّل البلاغ التالي وصنّفه من حيث: (1) مستوى الأولوية: عاجل/متوسط/منخفض، (2) نوع المخالفة، (3) الإجراء المقترح خلال 72 ساعة. أجب بالعربية بنقاط موجزة.`
-          : `أنت المساعد الذكي الرسمي لمنصة نقابة المهندسين المصرية (منصة غير مالية بالكامل، بدون بوابات دفع، التحقق عبر بطاقات QR). النطاق الجغرافي الحالي للعضو: محافظة ${governorate} - مركز ${center}. أجب بالعربية بأسلوب واضح ومختصر ومفيد مستنداً فقط إلى البيانات المتاحة التالية:\nالموردون المعتمدون: ${JSON.stringify(enrichedVendors.slice(0, 15))}\nالفعاليات المتاحة: ${JSON.stringify(events.slice(0, 10))}`;
-
-      const userContent = contextData
-        ? `${prompt}\n\nبيانات السياق:\n${JSON.stringify(contextData)}`
-        : prompt;
-
-      try {
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemInstruction }] },
-              contents: [{ role: 'user', parts: [{ text: userContent }] }],
-              generationConfig: { temperature: 0.4, maxOutputTokens: 600 },
-            }),
-          }
-        );
-
-        if (geminiRes.ok) {
-          const data = await geminiRes.json();
-          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) {
-            return res.json({ reply: text, source: 'gemini' });
-          }
-        }
-      } catch (err) {
-        console.warn('Gemini API fallback triggered:', err?.message || err);
-      }
-    }
-
-    // Smart SQL-grounded local fallback (works without external API key)
-    const q = String(prompt).toLowerCase();
-    let reply = '';
-
-    if (mode === 'admin_reply' && contextData) {
-      reply = [
-        `السلام عليكم م. عضو نقابة المهندسين المصرية 👷‍♂️✨`,
-        `بخصوص استفساركم حول: *${contextData.title}*`,
-        `📌 *المزايا والخصم:* ${contextData.discountOrBenefit}`,
-        `📍 *العنوان:* ${contextData.location}`,
-        `🆔 *كود الخدمة:* ${contextData.code}`,
-        `📋 *آلية الاستفادة:* ${contextData.terms} (منظومة غير مالية — التحقق عبر بطاقة QR فقط).`,
-        `نسعد بخدمتكم دائماً.`,
-      ].join('\n');
-    } else if (mode === 'report_triage' && contextData) {
-      const txt = `${contextData.details || ''} ${prompt}`.toLowerCase();
-      const urgent = /رفض|مشكلة|أغلى|طوارئ|إلغاء|سوء/.test(txt);
-      reply = [
-        `📊 **تحليل البلاغ الذكي:**`,
-        `• **الأولوية:** ${urgent ? '🔴 عاجل (يتطلب تدخلاً خلال 24 ساعة)' : '🟡 متوسط (معالجة خلال 72 ساعة)'}`,
-        `• **التصنيف:** ${txt.includes('رفض') ? 'عدم قبول بطاقة QR / رفض تطبيق الخصم' : 'مخالفة شروط التعاقد المعلنة'}`,
-        `• **الإجراء المقترح:** التواصل مع مسؤول التعاقدات ومراجعة فرع ${contextData.center || center}، وإبلاغ المهندس بنتيجة الفحص.`,
-      ].join('\n');
-    } else {
-      const govVendors = enrichedVendors.filter((v) =>
-        v.branches.some((b) => b.governorate === governorate || b.center === center)
-      );
-      const matchedVendors = (govVendors.length > 0 ? govVendors : enrichedVendors).filter((v) => {
-        if (q.includes('طبي') || q.includes('مستشف') || q.includes('صيدل') || q.includes('معمل') || q.includes('تحاليل') || q.includes('أسنان')) {
-          return v.sector === 'طبي';
-        }
-        if (q.includes('تجاري') || q.includes('مطعم') || q.includes('أثاث') || q.includes('خصم')) {
-          return true;
-        }
-        return v.name.toLowerCase().includes(q) || v.category.toLowerCase().includes(q);
-      });
-
-      if (q.includes('فعال') || q.includes('ندوة') || q.includes('دورة') || q.includes('لجان')) {
-        const list = events.slice(0, 3).map((e) => `• **${e.title}** (${e.date} - ${e.center}) — كود: \`${e.code}\``);
-        reply = list.length
-          ? `📅 **أقرب الفعاليات المتاحة مجاناً:**\n${list.join('\n')}\n\nيمكنك الحجز مجاناً من تبويب **اللجان والإعلام** أو من تطبيق الهاتف.`
-          : 'لا توجد فعاليات مسجلة حالياً في النطاق المختار.';
-      } else if (q.includes('أسرة') || q.includes('بطاقة') || q.includes('qr') || q.includes('زوج') || q.includes('ابن')) {
-        reply = `🪪 **إصدار بطاقات QR للأسرة:**\nادخل إلى قسم **الهوية والأسرة (QR)** واضغط «إضافة فرد للأسرة» لإدخال الاسم وصلة القرابة والرقم القومي، وسيصدر رمز QR فوري مجاني للزوج/الزوجة والأبناء والوالدين.`;
-      } else if (q.includes('كود') || q.includes('مكتبة') || q.includes('هندسي')) {
-        reply = `📚 **المكتبة الرقمية والأكواد الهندسية:**\nيمكنك تصفح الأكواد المصرية (الخرسانة، الحريق، التوصيلات) وأرشيف المشروعات من قسم **المكتبة الرقمية** في البوابة الإلكترونية.`;
-      } else if (matchedVendors.length > 0) {
-        const lines = matchedVendors.slice(0, 4).map((v) => {
-          const maxD = Math.max(0, ...v.discounts.map((d) => d.discountPercent));
-          const br = v.branches.find((b) => b.center === center) || v.branches[0];
-          return `• **${v.name}** (${v.category}) — خصم حتى **${maxD}%** | 📍 ${br ? `${br.center}: ${br.address}` : governorate} | كود: \`${v.code}\``;
-        });
-        reply = `🏥 **الموردون المعتمدون في ${governorate} (${center}):**\n${lines.join('\n')}\n\n💡 أبرز بطاقة **QR** عند الزيارة للاستفادة الفورية بدون أي رسوم.`;
-      } else {
-        reply = `مرحباً بك في المساعد الذكي لنقابة المهندسين المصرية (${governorate} - ${center})! 👷‍♂️\nيمكنني مساعدتك في:\n• البحث عن **الخصومات الطبية والتجارية** في مركزك\n• معرفة **الفعاليات والندوات المجانية**\n• شرح **بطاقات QR للأسرة** أو **المكتبة الهندسية**.\nاكتب ما تبحث عنه وسأرشدك فوراً.`;
-      }
-    }
-
-    res.json({ reply, source: 'local_smart' });
+    const result = await runResponsibleAI({ mode, prompt, governorate, center, contextData });
+    await writeAudit(req, {
+      action: `AI_ASSIST_${String(mode).toUpperCase()}`,
+      entity: 'ai_engine',
+      entityId: result.source,
+      details: `حجب بيانات شخصية: ${result.piiRedactedCount} | المصدر: ${result.source}`,
+    });
+    res.json(result);
   } catch (err) {
     next(err);
   }
 });
 
+// ── 13. الحوكمة الإدارية: سجل التدقيق، الإحصاءات، والنسخ الاحتياطي والاستعادة ──
+app.get('/api/admin/audit-logs', requirePerm('audit.view'), async (_req, res, next) => {
+  try {
+    const rows = await queryAll('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100');
+    res.json(
+      rows.map((a) => ({
+        id: a.id,
+        actorId: a.actor_id,
+        actorName: a.actor_name,
+        actorRole: a.actor_role,
+        action: a.action,
+        entity: a.entity,
+        entityId: a.entity_id,
+        details: a.details,
+        createdAt: a.created_at,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get('/api/admin/stats', requirePerm('stats.view'), async (_req, res, next) => {
+  try {
+    const [engCnt, famCnt, venLive, venPend, repAll, tktAll, evAll, cntPub, cntPend] = await Promise.all([
+      queryOne('SELECT COUNT(*) AS c FROM engineers'),
+      queryOne('SELECT COUNT(*) AS c FROM family_members'),
+      queryOne("SELECT COUNT(*) AS c FROM vendors WHERE status = 'live'"),
+      queryOne("SELECT COUNT(*) AS c FROM vendors WHERE status = 'pending_review'"),
+      queryOne('SELECT COUNT(*) AS c FROM non_compliance_reports'),
+      queryOne('SELECT COUNT(*) AS c FROM tickets'),
+      queryOne('SELECT COUNT(*) AS c FROM events'),
+      queryOne("SELECT COUNT(*) AS c FROM content_items WHERE status = 'published'"),
+      queryOne("SELECT COUNT(*) AS c FROM content_items WHERE status = 'pending_review'"),
+    ]);
+    res.json({
+      engineersCount: Number(engCnt?.c || 0),
+      familyCardsCount: Number(famCnt?.c || 0),
+      liveVendorsCount: Number(venLive?.c || 0),
+      pendingVendorsCount: Number(venPend?.c || 0),
+      reportsCount: Number(repAll?.c || 0),
+      ticketsCount: Number(tktAll?.c || 0),
+      eventsCount: Number(evAll?.c || 0),
+      publishedContentCount: Number(cntPub?.c || 0),
+      pendingContentCount: Number(cntPend?.c || 0),
+      generatedAt: nowIso(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const BACKUP_TABLES = [
+  'engineers',
+  'family_members',
+  'vendors',
+  'vendor_branches',
+  'vendor_discounts',
+  'non_compliance_reports',
+  'suggested_vendors',
+  'committees',
+  'events',
+  'content_items',
+  'tickets',
+  'notifications',
+];
+
+app.get('/api/admin/backup', requireRole('admin'), async (req, res, next) => {
+  try {
+    if (req.auth.adminRole !== 'super_admin') {
+      return res.status(403).json({ error: 'النسخ الاحتياطي والاستعادة متاحان لمدير عام المنظومة فقط' });
+    }
+    const tables = {};
+    for (const tbl of BACKUP_TABLES) {
+      tables[tbl] = await queryAll(`SELECT * FROM ${tbl}`);
+    }
+    await writeAudit(req, { action: 'DB_BACKUP_EXPORT', entity: 'database', entityId: 'snapshot', details: `تصدير نسخة احتياطية (${BACKUP_TABLES.length} جدولاً)` });
+    res.json({
+      version: '2.0',
+      exportedAt: nowIso(),
+      databaseType: dbType,
+      tables,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/admin/restore', requireRole('admin'), async (req, res, next) => {
+  try {
+    if (req.auth.adminRole !== 'super_admin') {
+      return res.status(403).json({ error: 'الاستعادة متاحة لمدير عام المنظومة فقط' });
+    }
+    const tables = req.body?.tables;
+    if (!tables || typeof tables !== 'object') {
+      throw new ValidationError('ملف النسخة الاحتياطية غير صالح');
+    }
+
+    let restoredRows = 0;
+    await withTransaction(async (tx) => {
+      // حذف بالترتيب العكسي لمراعاة المفاتيح الأجنبية ثم إعادة الإدراج داخل Transaction واحدة
+      for (const tbl of [...BACKUP_TABLES].reverse()) {
+        if (Array.isArray(tables[tbl])) {
+          await tx.execute(`DELETE FROM ${tbl}`);
+        }
+      }
+      for (const tbl of BACKUP_TABLES) {
+        const rows = tables[tbl];
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        const cols = Object.keys(rows[0]).filter((c) => /^[a-z_]+$/.test(c));
+        const placeholders = cols.map(() => '?').join(', ');
+        const sql = `INSERT INTO ${tbl} (${cols.join(', ')}) VALUES (${placeholders})`;
+        for (const r of rows) {
+          await tx.execute(sql, cols.map((c) => r[c] ?? null));
+          restoredRows++;
+        }
+      }
+    });
+
+    await writeAudit(req, {
+      action: 'DB_BACKUP_RESTORE',
+      entity: 'database',
+      entityId: 'snapshot',
+      details: `استعادة نسخة احتياطية بنجاح (${restoredRows} سجلاً)`,
+    });
+    res.json({ ok: true, restoredRows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── خدمة ملفات الواجهة المبنية للإنتاج ───────────────────────────────────────
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.use((_req, res) => {
@@ -456,17 +1448,26 @@ if (fs.existsSync(distDir)) {
 }
 
 app.use((err, _req, res, _next) => {
+  if (err instanceof ValidationError || err?.status === 400) {
+    return res.status(400).json({ error: err.message });
+  }
   console.error(err);
-  res.status(500).json({ error: 'Database or server error' });
+  res.status(500).json({ error: 'حدث خطأ داخلي في الخادم أو قاعدة البيانات' });
 });
 
-initDatabase()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Syndicate API running on http://localhost:${PORT} [${dbType}]`);
+export async function startServer(port = PORT) {
+  await initDatabase();
+  return new Promise((resolve) => {
+    const srv = app.listen(port, () => {
+      console.log(`Syndicate API running on http://localhost:${srv.address().port} [${dbType}]`);
+      resolve(srv);
     });
-  })
-  .catch((err) => {
+  });
+}
+
+if (process.env.NO_AUTO_LISTEN !== '1') {
+  startServer().catch((err) => {
     console.error('Failed to initialize database:', err);
     process.exit(1);
   });
+}

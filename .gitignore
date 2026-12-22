@@ -4,6 +4,8 @@ dist/
 .env.local
 database/*.db
 database/*.db-journal
+database/.session_secret
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db

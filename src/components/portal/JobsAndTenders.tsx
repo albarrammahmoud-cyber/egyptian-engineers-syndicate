@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Briefcase, Hammer, ExternalLink, MessageCircle, Building2 } from 'lucide-react';
+import { Briefcase, Hammer, ExternalLink, MessageCircle, Building2, ShieldAlert, TrendingUp } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 
 export const JobsPortal: React.FC = () => {
-  const { jobs, selectedGov, buildWhatsAppLink } = useSyndicate();
+  const { jobs, selectedGov, buildWhatsAppLink, setPortalSection } = useSyndicate();
   const [kindFilter, setKindFilter] = useState<string>('الكل');
 
   const kinds = ['الكل', 'وظيفة', 'تدريب صيفي', 'ريادة أعمال', 'منحة وتمويل'];
@@ -12,14 +12,32 @@ export const JobsPortal: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
-        <div>
-          <h2 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
-            <Briefcase className="w-6 h-6 text-emerald-700" />
-            <span>بوابة التوظيف وريادة الأعمال وفرص التمويل</span>
-          </h2>
-          <p className="text-sm text-slate-600 mt-1">
-            وظائف الشركات والمصانع، التدريب الصيفي للطلاب، ودليل المنح التنموية وحاضنات الأعمال (بمحافظة {selectedGov} والجمهورية).
-          </p>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
+              <Briefcase className="w-6 h-6 text-emerald-700" />
+              <span>بوابة التوظيف والتدريب وفرص التمويل</span>
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              وظائف الشركات والمصانع، التدريب الصيفي للطلاب، ودليل المنح وحاضنات الأعمال (بمحافظة {selectedGov} والجمهورية) — تُخفى الإعلانات المنتهية تلقائياً.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPortalSection('salaries')}
+            className="inline-flex items-center gap-1.5 bg-[#0B1F3A] text-amber-300 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer shrink-0 w-fit"
+          >
+            <TrendingUp className="w-4 h-4" />
+            <span>استعرض دليل الرواتب الاسترشادي</span>
+          </button>
+        </div>
+
+        {/* Mandatory Policy Notice (Article 5 - Item 3) */}
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-950 flex items-start gap-2">
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            <strong>تنويه سياسة النشر والتحقق (المادة الخامسة — بند 3):</strong> تخضع جميع إعلانات الوظائف والتدريب لدورة مراجعة واعتماد قبل النشر عبر لوحة التحكم المركزية، وتقع مسؤولية التحقق من جهات العمل المعلنة وآلية اعتمادها وفق السياسة الرسمية التي تعتمدها النقابة.
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -47,11 +65,16 @@ export const JobsPortal: React.FC = () => {
                   <span className="font-mono text-slate-400">{job.code}</span>
                 </div>
                 <h3 className="text-sm font-extrabold text-slate-900">{job.title}</h3>
-                <p className="text-xs font-bold text-emerald-700">{job.organization}</p>
+                <p className="text-xs font-bold text-emerald-700">جهة العمل: {job.organization}</p>
                 <p className="text-xs text-slate-500">
-                  {job.governorate} - {job.center} • آخر موعد: {job.deadline}
+                  {job.governorate} - {job.center} • الموعد النهائي: <strong>{job.deadline}</strong>
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">{job.requirements}</p>
+                {job.howToApply && (
+                  <p className="text-[11px] text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <strong>طريقة التقديم:</strong> {job.howToApply}
+                  </p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200">
                 <a
@@ -61,7 +84,7 @@ export const JobsPortal: React.FC = () => {
                   className="inline-flex items-center gap-1.5 bg-[#25D366] text-white px-3 py-2 rounded-xl text-xs font-bold"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
-                  <span>استفسر عبر واتساب</span>
+                  <span>التقديم / الاستفسار</span>
                 </a>
                 {job.externalUrl && (
                   <a

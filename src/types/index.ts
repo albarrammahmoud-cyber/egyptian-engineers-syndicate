@@ -8,8 +8,10 @@ export type PortalSection =
   | 'education'
   | 'library'
   | 'jobs'
+  | 'salaries'
   | 'tenders'
-  | 'social';
+  | 'social'
+  | 'inquiries';
 
 export type AdminRole =
   | 'super_admin'
@@ -18,6 +20,19 @@ export type AdminRole =
   | 'committee_editor'
   | 'support_agent'
   | 'vendor';
+
+export interface AuthUser {
+  id: string;
+  email?: string;
+  name: string;
+  role: 'engineer' | 'admin' | 'vendor';
+  adminRole?: AdminRole;
+  syndicateNumber?: string;
+  governorate?: string;
+  committeeId?: string;
+  engineerId?: string;
+  vendorId?: string;
+}
 
 export interface Governorate {
   id: string;
@@ -33,6 +48,7 @@ export interface FamilyMember {
   relation: KinshipRelation;
   nationalId: string;
   qrCode: string;
+  qrSignature?: string;
   status: 'معتمد' | 'قيد المراجعة';
   proofDocumentName?: string;
   birthYear?: string;
@@ -49,6 +65,7 @@ export interface EngineerProfile {
   governorate: string;
   center: string;
   qrCode: string;
+  qrSignature?: string;
   photoInitials: string;
   familyMembers: FamilyMember[];
 }
@@ -153,6 +170,7 @@ export interface NewsItem {
   date: string;
   governorate: string;
   category: string;
+  committeeId?: string;
 }
 
 export interface EducationResource {
@@ -181,6 +199,8 @@ export interface LibraryResource {
   division: string;
   governorate: string;
   description: string;
+  license?: string;
+  downloadable?: boolean;
   code: string;
 }
 
@@ -193,6 +213,7 @@ export interface JobOrGrant {
   center: string;
   deadline: string;
   requirements: string;
+  howToApply?: string;
   externalUrl?: string;
   code: string;
 }
@@ -218,5 +239,99 @@ export interface SocialActivity {
   date: string;
   details: string;
   discountOrBenefit: string;
+  code: string;
+}
+
+export interface AdminContentItem {
+  id: string;
+  type: 'news' | 'education' | 'honor' | 'library' | 'job' | 'tender' | 'social';
+  title: string;
+  category?: string;
+  governorate: string;
+  center?: string;
+  committeeId?: string;
+  code: string;
+  status: 'draft' | 'pending_review' | 'published' | 'rejected' | 'archived';
+  expiresAt?: string;
+  isExpired?: boolean;
+  reviewerNote?: string;
+  aiReview?: {
+    duplicateFound: boolean;
+    similarityPercent: number;
+    qualityScore: number;
+    issues: string[];
+    recommendation: string;
+  };
+  createdAt: string;
+  data: Record<string, any>;
+}
+
+export interface SalaryStats {
+  count: number;
+  min: number;
+  p25: number;
+  median: number;
+  mean: number;
+  p75: number;
+  max: number;
+}
+
+export interface SalaryBreakdownRow extends SalaryStats {
+  division: string;
+  experienceBand: string;
+}
+
+export interface SalaryGuideResponse {
+  overall: SalaryStats | null;
+  breakdown: SalaryBreakdownRow[];
+  filters: {
+    divisions: string[];
+    experienceBands: string[];
+    governorates: string[];
+  };
+  methodology: {
+    source: string;
+    collectionPeriod: string;
+    totalSampleSize: number;
+    filteredSampleSize: number;
+    statisticalMethod: string;
+    disclaimer: string;
+  };
+}
+
+export interface SupportTicket {
+  id: string;
+  userId: string;
+  kind: 'inquiry' | 'complaint' | 'suggestion' | 'expert';
+  subject: string;
+  body: string;
+  governorate?: string;
+  center?: string;
+  status: 'new' | 'in_progress' | 'resolved' | 'closed';
+  priority?: string;
+  aiTriage?: string;
+  response?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  entity?: string;
+  entityId?: string;
+  details?: string;
+  createdAt: string;
+}
+
+export interface SearchResultItem {
+  id: string;
+  section: PortalSection;
+  sectionLabel: string;
+  title: string;
+  subtitle: string;
   code: string;
 }

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, X, Send, Bot, User, Cpu } from 'lucide-react';
+import { Sparkles, X, Send, Bot, User, Cpu, ShieldCheck } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 
 interface ChatMessage {
@@ -7,6 +7,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   source?: 'gemini' | 'local_smart';
+  piiRedactedCount?: number;
 }
 
 export const AIAssistantWidget: React.FC = () => {
@@ -18,7 +19,7 @@ export const AIAssistantWidget: React.FC = () => {
     {
       id: 'welcome',
       role: 'assistant',
-      text: `أهلاً بك م. ${engineer.name.split(' ')[1] || engineer.name} 👋\nأنا المساعد الذكي لنقابة المهندسين المصرية.\nاسألني عن أقرب الخصومات الطبية والتجارية في ${selectedGov} (${selectedCenter})، أو الفعاليات، أو بطاقات QR للأسرة.`,
+      text: `أهلاً بك م. ${engineer.name.split(' ')[1] || engineer.name} 👋\nأنا المساعد الذكي المسؤول لنقابة المهندسين بالبحيرة.\nاسألني عن الخصومات الطبية والتجارية في ${selectedGov} (${selectedCenter})، دليل الرواتب، الوظائف، المعلم الذكي، أو الشكاوى.`,
       source: 'local_smart',
     },
   ]);
@@ -37,9 +38,9 @@ export const AIAssistantWidget: React.FC = () => {
 
   const quickPrompts = [
     `أقرب خصومات طبية في ${selectedCenter}`,
-    'ما الفعاليات المتاحة حالياً؟',
-    'كيف أضيف أفراد أسرتي لبطاقة QR؟',
-    'أريد تصفح الأكواد الهندسية',
+    'أريد الاطلاع على دليل الرواتب المهنية',
+    'ما الوظائف والفعاليات المتاحة؟',
+    'كيف أقدم شكوى أو مقترحاً للنقابة؟',
   ];
 
   const sendPrompt = async (text: string) => {
@@ -66,7 +67,13 @@ export const AIAssistantWidget: React.FC = () => {
         const data = await res.json();
         setMessages((prev) => [
           ...prev,
-          { id: `a-${Date.now()}`, role: 'assistant', text: data.reply, source: data.source },
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            text: data.reply,
+            source: data.source,
+            piiRedactedCount: data.piiRedactedCount,
+          },
         ]);
       } else {
         throw new Error('AI request failed');
@@ -77,7 +84,7 @@ export const AIAssistantWidget: React.FC = () => {
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          text: `للبحث عن "${clean}" في ${selectedGov} (${selectedCenter})، يمكنك استخدام تبويب «الخصومات والموردين» أو «اللجان والإعلام» في البوابة، أو التواصل عبر زر واتساب المباشر.`,
+          text: `للبحث عن "${clean}" في ${selectedGov} (${selectedCenter})، يمكنك استخدام شريط البحث الذكي الموحد أعلى البوابة الإلكترونية.`,
           source: 'local_smart',
         },
       ]);
@@ -92,39 +99,46 @@ export const AIAssistantWidget: React.FC = () => {
         <button
           onClick={() => setOpen(true)}
           className="flex items-center gap-2.5 bg-gradient-to-l from-[#0B1F3A] to-emerald-800 hover:from-[#0f294d] hover:to-emerald-700 text-white px-4 py-3.5 rounded-full shadow-2xl border border-amber-400/50 cursor-pointer transition-transform hover:scale-105"
-          title="المساعد النقابي الذكي (AI)"
+          title="المساعد النقابي الذكي المسؤول (AI)"
         >
           <Sparkles className="w-5 h-5 text-amber-300 animate-pulse" />
           <span className="text-xs font-extrabold hidden sm:inline">المساعد الذكي (AI)</span>
         </button>
       ) : (
-        <div className="w-[calc(100vw-2rem)] sm:w-[390px] max-w-[390px] h-[75vh] max-h-[520px] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="w-[calc(100vw-2rem)] sm:w-[395px] max-w-[395px] h-[76vh] max-h-[545px] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="bg-gradient-to-l from-[#0B1F3A] to-[#046A38] text-white px-4 py-3.5 flex items-center justify-between shrink-0">
+          <div className="bg-gradient-to-l from-[#0B1F3A] to-[#046A38] text-white px-4 py-3 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center">
                 <Bot className="w-5 h-5 text-amber-300" />
               </div>
               <div>
                 <h3 className="text-xs font-extrabold flex items-center gap-1.5">
-                  <span>المساعد النقابي الذكي</span>
+                  <span>المساعد النقابي الذكي المسؤول</span>
                   <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 </h3>
-                <p className="text-[10px] text-emerald-200">
-                  النطاق: {selectedGov} — {selectedCenter}
+                <p className="text-[10px] text-emerald-200 flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>حجب البيانات الشخصية مفعّل • {selectedGov} ({selectedCenter})</span>
                 </p>
               </div>
             </div>
             <button
               onClick={() => setOpen(false)}
+              aria-label="إغلاق المساعد الذكي"
               className="p-1.5 rounded-xl hover:bg-white/10 cursor-pointer transition"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
+          {/* Responsible AI Transparency Strip (Article 5 - Item 7) */}
+          <div className="bg-amber-50 border-b border-amber-200 px-3 py-1.5 text-[10px] text-amber-900 font-semibold">
+            تنبيه: لا تدخل بيانات سرية؛ المخرجات استرشادية وتستند لقاعدة بيانات النقابة المعتمدة.
+          </div>
+
           {/* Messages */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50">
             {messages.map((m) => (
               <div
                 key={m.id}
@@ -140,17 +154,24 @@ export const AIAssistantWidget: React.FC = () => {
                   {m.role === 'user' ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
                 </div>
                 <div
-                  className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line shadow-xs ${
+                  className={`max-w-[83%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line shadow-xs ${
                     m.role === 'user'
                       ? 'bg-[#0B1F3A] text-white rounded-tr-none'
                       : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'
                   }`}
                 >
                   {m.text}
-                  {m.role === 'assistant' && m.source && (
-                    <div className="mt-1.5 pt-1 border-t border-slate-100 flex items-center gap-1 text-[9px] text-slate-400">
-                      <Cpu className="w-2.5 h-2.5" />
-                      <span>{m.source === 'gemini' ? 'مدعوم بـ Gemini AI' : 'محرك البحث الذكي المحلي'}</span>
+                  {m.role === 'assistant' && (
+                    <div className="mt-1.5 pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1 text-[9px] text-slate-400">
+                      <span className="flex items-center gap-1">
+                        <Cpu className="w-2.5 h-2.5" />
+                        {m.source === 'gemini' ? 'Gemini 2.5 Flash (مُنقى الخصوصية)' : 'محرك SQL الذكي المحلي'}
+                      </span>
+                      {(m.piiRedactedCount ?? 0) > 0 && (
+                        <span className="text-emerald-700 font-bold">
+                          تم حجب {m.piiRedactedCount} بيان شخصي
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -159,7 +180,7 @@ export const AIAssistantWidget: React.FC = () => {
             {loading && (
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <span className="inline-block w-3.5 h-3.5 border-2 border-emerald-600/30 border-t-emerald-600 rounded-full animate-spin" />
-                <span>جارٍ البحث وصياغة الإجابة...</span>
+                <span>جارٍ البحث وصياغة الإجابة الموثقة...</span>
               </div>
             )}
           </div>
@@ -183,17 +204,19 @@ export const AIAssistantWidget: React.FC = () => {
               e.preventDefault();
               sendPrompt(input);
             }}
-            className="p-3 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
+            className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
           >
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اكتب سؤالك هنا..."
+              placeholder="اسأل المساعد الذكي..."
+              aria-label="إدخال سؤال للمساعد الذكي"
               className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
             <button
               type="submit"
               disabled={!input.trim() || loading}
+              aria-label="إرسال"
               className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white p-2.5 rounded-xl cursor-pointer transition"
             >
               <Send className="w-4 h-4" />

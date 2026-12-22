@@ -14,8 +14,7 @@ import {
 } from 'lucide-react';
 import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
-import { InterfaceMode } from '../types';
-import type { AuthUser } from './auth/LoginPage';
+import { InterfaceMode, AuthUser } from '../types';
 import { SyndicateLogo } from './SyndicateLogo';
 
 interface TopBarProps {
@@ -62,7 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     { id: 'portal', label: 'البوابة الإلكترونية', sub: 'Web Portal', icon: <Globe className="w-4 h-4" /> },
     { id: 'mobile', label: 'تطبيق الهاتف', sub: 'Mobile App', icon: <Smartphone className="w-4 h-4" /> },
     { id: 'vendor', label: 'بوابة المتعاقدين', sub: 'Vendor Portal', icon: <FileSignature className="w-4 h-4" /> },
-    { id: 'admin', label: 'الإدارة والاستعلام', sub: 'Admin & Support', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'admin', label: 'لوحة التحكم المركزية', sub: 'Admin & RBAC', icon: <ShieldCheck className="w-4 h-4" /> },
   ];
 
   return (
@@ -72,8 +71,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-300 font-medium">
             <BadgeCheck className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="sm:hidden">منظومة نقابية غير مالية • التحقق عبر QR</span>
-            <span className="hidden sm:inline">منظومة نقابية غير مالية بالكامل — بدون بوابات دفع أو تحصيل رسوم • التحقق عبر QR والربط المباشر فقط</span>
+            <span className="sm:hidden">نقابة البحيرة • رواد الهندسة الرقمية</span>
+            <span className="hidden sm:inline">نقابة المهندسين بالبحيرة — لجنة التحول الرقمي • مسابقة «رواد الهندسة الرقمية» (منظومة غير مالية • QR موقع رقمياً)</span>
           </div>
           <div className="flex items-center gap-2 text-slate-300">
             <span
@@ -81,14 +80,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                 dbConnected ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-amber-500/20 text-amber-300'
               }`}
             >
-              {dbConnected ? 'SQL متصل ✓' : 'وضع محلي'}
+              {dbConnected ? 'قاعدة بيانات SQL متصلة ✓' : 'وضع المعاينة المحلي'}
             </span>
             <span className="hidden sm:inline">•</span>
-            <span className="hidden sm:inline">النطاق القومي:</span>
-            <span className="hidden sm:inline text-amber-300 font-semibold">27 محافظة</span>
-            <span className="hidden sm:inline">•</span>
-            <span className="hidden sm:inline">الارتكاز:</span>
             <span className="hidden sm:inline text-emerald-300 font-semibold">البحيرة (16 مركزاً)</span>
+            <span className="hidden sm:inline">←</span>
+            <span className="hidden sm:inline text-amber-300 font-semibold">توسع قومي (27 محافظة)</span>
           </div>
         </div>
       </div>
@@ -100,16 +97,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="flex items-center gap-3">
             <SyndicateLogo className="w-14 h-12 shrink-0" />
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-tight">
-                نقابة المهندسين المصرية
+              <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">
+                نقابة المهندسين بالبحيرة
               </h1>
-              <p className="text-xs text-slate-300 font-medium">
+              <p className="text-[11px] text-slate-300 font-medium">
                 {authUser ? `مرحباً، ${authUser.name}` : 'المنصة الرقمية المتكاملة لخدمات المهندس والأسرة'}
               </p>
             </div>
           </div>
 
-          {/* Mobile/Compact Action Icons: Install PWA, AI, Notifications, Edit Profile, Logout */}
+          {/* Mobile/Compact Action Icons */}
           <div className="flex items-center gap-1.5 lg:hidden">
             {!isStandalone && (
               <button
@@ -125,6 +122,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={() => window.dispatchEvent(new Event('open-ai-assistant'))}
               className="p-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 cursor-pointer transition"
               title="المساعد الذكي (AI)"
+              aria-label="المساعد الذكي"
             >
               <Sparkles className="w-4 h-4" />
             </button>
@@ -133,6 +131,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenNotifications}
                 className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer transition"
                 title="الإشعارات"
+                aria-label="الإشعارات"
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifications > 0 && (
@@ -147,6 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenEditProfile}
                 className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer transition"
                 title="تعديل الملف الشخصي"
+                aria-label="تعديل الملف الشخصي"
               >
                 <Edit3 className="w-4 h-4" />
               </button>
@@ -156,6 +156,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onLogout}
                 className="p-2 rounded-xl bg-white/10 hover:bg-red-500/30 text-slate-200 cursor-pointer transition"
                 title="تسجيل الخروج"
+                aria-label="تسجيل الخروج"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -163,11 +164,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* Hierarchical Geo Switcher (Governorate -> Center) */}
+        {/* Hierarchical Geo Switcher */}
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 bg-white/10 border border-white/15 rounded-xl px-3 py-2 sm:py-1.5 w-full lg:w-auto justify-center">
           <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold">
             <MapPin className="w-4 h-4 shrink-0" />
-            <span>النطاق الحالي:</span>
+            <span>النطاق:</span>
           </div>
           <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             <select
@@ -199,14 +200,14 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* 4 Integrated Interfaces Switcher + Desktop Actions */}
         <div className="flex items-center gap-2 w-full lg:w-auto">
-          <nav className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 lg:flex-initial">
+          <nav aria-label="تبديل واجهات المنظومة" className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 flex-1 lg:flex-initial">
             {modes.map((m) => {
               const active = interfaceMode === m.id;
               return (
                 <button
                   key={m.id}
                   onClick={() => setInterfaceMode(m.id)}
-                  className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                     active
                       ? 'bg-emerald-700 text-white border-emerald-400 shadow-md'
                       : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/15'
@@ -224,7 +225,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               onClick={() => window.dispatchEvent(new Event('open-ai-assistant'))}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs font-bold cursor-pointer transition"
-              title="المساعد الذكي (AI)"
+              title="المساعد الذكي المسؤول (AI)"
             >
               <Sparkles className="w-4 h-4" />
               <span>AI</span>
@@ -234,6 +235,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenNotifications}
                 className="relative p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer transition border border-white/10"
                 title="الإشعارات"
+                aria-label="الإشعارات"
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifications > 0 && (
@@ -248,6 +250,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenEditProfile}
                 className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer transition border border-white/10"
                 title="تعديل بيانات المهندس والأسرة"
+                aria-label="تعديل بيانات المهندس والأسرة"
               >
                 <Edit3 className="w-4 h-4" />
               </button>
@@ -257,6 +260,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onLogout}
                 className="p-2.5 rounded-xl bg-white/10 hover:bg-red-500/30 text-slate-200 cursor-pointer transition border border-white/10"
                 title="تسجيل الخروج"
+                aria-label="تسجيل الخروج"
               >
                 <LogOut className="w-4 h-4" />
               </button>

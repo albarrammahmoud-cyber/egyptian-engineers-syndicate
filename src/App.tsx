@@ -11,17 +11,15 @@ import { NotificationCenter, useNotifications } from './components/notifications
 import { EditProfileModal } from './components/profile/EditProfileModal';
 import { AIAssistantWidget } from './components/ai/AIAssistantWidget';
 
-const AUTH_STORAGE_KEY = 'syndicate_auth_user';
-const PWA_MODE_KEY = 'syndicate_pwa_mode'; // persists 'mobile' across logout/login
+const PWA_MODE_KEY = 'syndicate_pwa_mode';
 
-// Detect standalone / PWA mode as early as possible (synchronous)
 function detectAppShell(): boolean {
   if (typeof window === 'undefined') return false;
   if (window.location.pathname.startsWith('/app')) return true;
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'mobile' || params.get('pwa') === '1') return true;
   const nav = window.navigator as unknown as { standalone?: boolean };
-  if (nav.standalone === true) return true; // iOS Safari
+  if (nav.standalone === true) return true;
   if (window.matchMedia) {
     return window.matchMedia('(display-mode: standalone)').matches;
   }
@@ -38,28 +36,25 @@ function isPwaSession(): boolean {
 }
 
 const MainShell: React.FC = () => {
-  const { interfaceMode, setInterfaceMode, toastMessage, engineer, updateEngineer } = useSyndicate();
+  const {
+    authUser,
+    authToken,
+    setAuthSession,
+    interfaceMode,
+    setInterfaceMode,
+    toastMessage,
+    engineer,
+    updateEngineer,
+  } = useSyndicate();
 
   useEffect(() => {
     try {
-      // Clean up legacy localStorage flag so regular browser tabs don't get stuck in mobile mode
       localStorage.removeItem(PWA_MODE_KEY);
       if (detectAppShell()) {
         sessionStorage.setItem(PWA_MODE_KEY, 'mobile');
       }
-    } catch {
-      // ignore storage errors
-    }
+    } catch { /* ignore */ }
   }, []);
-
-  const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
-    try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as AuthUser) : null;
-    } catch {
-      return null;
-    }
-  });
 
   const [showEditProfile, setShowEditProfile] = useState(false);
 
@@ -71,15 +66,10 @@ const MainShell: React.FC = () => {
     markRead,
     markAllRead,
     dismiss,
-  } = useNotifications();
+  } = useNotifications(authToken);
 
-  const handleLogin = (user: AuthUser) => {
-    setAuthUser(user);
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-    } catch {
-      // ignore storage errors
-    }
+  const handleLogin = (user: AuthUser, token?: string) => {
+    setAuthSession(user, token || null);
     if (user.role === 'admin') setInterfaceMode('admin');
     else if (user.role === 'vendor') setInterfaceMode('vendor');
     else {
@@ -92,8 +82,6 @@ const MainShell: React.FC = () => {
   };
 
   const handleLogout = () => {
-    // Persist PWA mode & URL params in sessionStorage BEFORE clearing auth so next login stays in mobile app
-    // without affecting regular browser tabs
     if (isPwaSession()) {
       try {
         sessionStorage.setItem(PWA_MODE_KEY, 'mobile');
@@ -101,16 +89,9 @@ const MainShell: React.FC = () => {
         url.searchParams.set('mode', 'mobile');
         url.searchParams.set('pwa', '1');
         window.history.replaceState({}, '', url.toString());
-      } catch {
-        /* noop */
-      }
+      } catch { /* noop */ }
     }
-    setAuthUser(null);
-    try {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+    setAuthSession(null, null);
   };
 
   const inMobileApp = isPwaSession();
@@ -123,6 +104,13 @@ const MainShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 overflow-x-clip">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:right-2 focus:z-50 focus:bg-amber-400 focus:text-slate-950 focus:px-4 focus:py-2 focus:rounded-xl focus:text-xs focus:font-extrabold"
+      >
+        تخطي إلى المحتوى الرئيسي
+      </a>
+
       {!isAppShell && (
         <TopBar
           authUser={authUser}
@@ -133,7 +121,7 @@ const MainShell: React.FC = () => {
         />
       )}
 
-      <main className="flex-1 flex flex-col">
+      <main id="main-content" className="flex-1 flex flex-col">
         {interfaceMode === 'portal' && <WebPortal />}
         {interfaceMode === 'mobile' && (
           <MobileAppView
@@ -147,7 +135,6 @@ const MainShell: React.FC = () => {
         {interfaceMode === 'admin' && <AdminDashboard />}
       </main>
 
-      {/* Notification Center Drawer */}
       {notifOpen && (
         <NotificationCenter
           notifications={notifications}
@@ -158,7 +145,6 @@ const MainShell: React.FC = () => {
         />
       )}
 
-      {/* Edit Engineer & Family Profile Modal */}
       {showEditProfile && (
         <EditProfileModal
           engineer={engineer}
@@ -167,26 +153,27 @@ const MainShell: React.FC = () => {
         />
       )}
 
-      {/* AI Assistant Widget */}
       <AIAssistantWidget />
 
-      {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 left-5 z-50 bg-[#0B1F3A] text-white px-4 py-3 rounded-2xl shadow-xl border border-emerald-400/50 flex items-center gap-2.5 text-xs font-bold max-w-md no-print">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-5 z-50 bg-[#0B1F3A] text-white px-4 py-3 rounded-2xl shadow-xl border border-emerald-400/50 flex items-center gap-2.5 text-xs font-bold max-w-md no-print"
+        >
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Institutional Footer (hidden in installed mobile app shell) */}
       {!isAppShell && (
         <footer className="bg-[#0B1F3A] text-slate-300 text-xs py-5 px-4 mt-10 border-t border-amber-500/20 no-print">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-right">
             <div>
-              <strong className="text-white">نقابة المهندسين المصرية</strong> — المنصة الرقمية المتكاملة للخدمات غير المالية والتحقق عبر QR
+              <strong className="text-white">نقابة المهندسين بالبحيرة — لجنة التحول الرقمي</strong> • مسابقة «رواد الهندسة الرقمية» (منظومة غير مالية والتحقق عبر QR)
             </div>
             <div className="text-slate-400">
-              تغطية شاملة لـ 27 محافظة • نقطة الارتكاز: محافظة البحيرة (16 مركزاً)
+              نقطة الارتكاز: محافظة البحيرة (16 مركزاً) • قابلة للتوسع القومي (27 محافظة) • بيانات تجريبية للنموذج الأولي
             </div>
           </div>
         </footer>

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, X, CheckCheck, Info, AlertTriangle, CalendarCheck, FileText, Users } from 'lucide-react';
+import { getAuthHeaders } from '../../context/SyndicateContext';
 
 export type NotifKind = 'info' | 'success' | 'warning' | 'event' | 'report' | 'family';
 
@@ -9,6 +10,7 @@ export interface Notification {
   title: string;
   body: string;
   date: string;
+  expiresAt?: string;
   read: boolean;
 }
 
@@ -22,12 +24,9 @@ const KIND_META: Record<NotifKind, { icon: React.ReactNode; color: string; bg: s
 };
 
 const INITIAL_NOTIFS: Notification[] = [
-  { id: 'n1', kind: 'event',   title: 'فعالية اللجنة الاجتماعية',      body: 'تم حجز مقعدك في ندوة التطوير المهني — الأحد 1 ديسمبر 2026 الساعة 10 صباحاً',  date: '2026-11-27', read: false },
-  { id: 'n2', kind: 'family',  title: 'بطاقة QR جديدة للأسرة',          body: 'تم إصدار بطاقة QR لـ"سارة أحمد" (ابنة) بنجاح وهي سارية الآن.',               date: '2026-11-26', read: false },
-  { id: 'n3', kind: 'success', title: 'مورد جديد معتمد في محافظتك',      body: 'صيدلية النور — دمنهور: خصم 20% على جميع الأدوية لأعضاء النقابة وأسرهم.',   date: '2026-11-25', read: false },
-  { id: 'n4', kind: 'warning', title: 'تحديث مطلوب في ملف الأسرة',       body: 'الرجاء مراجعة بيانات الزوجة لاستكمال الوثائق المطلوبة قبل 15 ديسمبر 2026.', date: '2026-11-24', read: true  },
-  { id: 'n5', kind: 'info',    title: 'رسالة من الإدارة النقابية',        body: 'اجتماع الجمعية العمومية السنوية — 20 ديسمبر 2026، قاعة المؤتمرات الكبرى.',  date: '2026-11-23', read: true  },
-  { id: 'n6', kind: 'report',  title: 'بلاغ عدم التزام — تم استلامه',    body: 'تم تسجيل بلاغك بخصوص (مورد: م. الرياض للأثاث) وسيُعالَج خلال 72 ساعة.',   date: '2026-11-22', read: true  },
+  { id: 'n1', kind: 'event',   title: 'مسابقة رواد الهندسة الرقمية — نقابة البحيرة', body: 'انطلاق التقييم الفني للمنصات الرقمية المتكاملة لخدمة المهندسين وأسرهم تحت إشراف لجنة التحول الرقمي.', date: '2026-12-01', read: false },
+  { id: 'n2', kind: 'family',  title: 'بطاقات QR الموقعة للأسرة مفعّلة', body: 'جميع بطاقات الخصم الرقمية لملف أسرتك سارية وموقعة رقمياً للتحقق الفوري.', date: '2026-11-26', read: false },
+  { id: 'n3', kind: 'success', title: 'موردون جدد بمراكز البحيرة', body: 'تم اعتماد مراكز أشعة وتحاليل جديدة في دمنهور وكفر الدوار وإيتاي البارود.', date: '2026-11-25', read: true },
 ];
 
 interface NotificationCenterProps {
@@ -49,17 +48,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
       dir="rtl"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm" onClick={onClose} />
 
-      {/* Panel */}
       <div className="relative w-full max-w-sm h-full bg-white shadow-2xl flex flex-col">
-        {/* Header */}
         <div className="bg-[#0B1F3A] text-white px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <Bell className="w-5 h-5 text-amber-300" />
             <div>
-              <h2 className="font-extrabold text-sm">الإشعارات</h2>
+              <h2 className="font-extrabold text-sm">مركز الإشعارات والتنبيهات</h2>
               {unread > 0 && (
                 <p className="text-[11px] text-emerald-300">{unread} إشعار غير مقروء</p>
               )}
@@ -74,22 +70,21 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 قراءة الكل
               </button>
             )}
-            <button onClick={onClose} className="p-1 hover:bg-white/10 rounded-lg cursor-pointer transition">
+            <button onClick={onClose} aria-label="إغلاق الإشعارات" className="p-1 hover:bg-white/10 rounded-lg cursor-pointer transition">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {notifications.length === 0 && (
             <div className="flex flex-col items-center justify-center h-48 text-slate-400 text-sm">
               <Bell className="w-8 h-8 mb-2 opacity-30" />
-              <span>لا توجد إشعارات</span>
+              <span>لا توجد إشعارات نشطة</span>
             </div>
           )}
           {notifications.map((n) => {
-            const meta = KIND_META[n.kind];
+            const meta = KIND_META[n.kind] || KIND_META.info;
             return (
               <div
                 key={n.id}
@@ -98,11 +93,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 }`}
                 onClick={() => onMarkRead(n.id)}
               >
-                {/* Icon */}
                 <div className={`mt-0.5 p-2 rounded-xl ${meta.bg} ${meta.color} shrink-0`}>
                   {meta.icon}
                 </div>
-                {/* Content */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-1">
                     <span className={`text-xs font-extrabold ${n.read ? 'text-slate-700' : 'text-[#0B1F3A]'}`}>
@@ -110,6 +103,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                     </span>
                     <button
                       onClick={(e) => { e.stopPropagation(); onDismiss(n.id); }}
+                      aria-label="إخفاء الإشعار"
                       className="text-slate-300 hover:text-red-400 cursor-pointer shrink-0 transition"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -128,10 +122,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           })}
         </div>
 
-        {/* Footer */}
         <div className="border-t border-slate-100 p-4 bg-slate-50 shrink-0">
           <p className="text-center text-[11px] text-slate-400">
-            الإشعارات تُحدَّث تلقائياً • نقابة المهندسين المصرية
+            متزامن مع قاعدة البيانات • تُخفى الإشعارات المنتهية تلقائياً
           </p>
         </div>
       </div>
@@ -139,28 +132,35 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   );
 };
 
-// Hook to manage notifications state
-export const useNotifications = () => {
+export const useNotifications = (authToken?: string | null) => {
   const [notifications, setNotifications] = useState<Notification[]>(INITIAL_NOTIFS);
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    fetch('/api/notifications', { headers: getAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) setNotifications(list);
+      })
+      .catch(() => { /* keep initial fallback */ });
+  }, [authToken, open]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const addNotification = (notif: Omit<Notification, 'id' | 'read' | 'date'>) => {
-    setNotifications((prev) => [
-      { ...notif, id: `n-${Date.now()}`, read: false, date: new Date().toISOString().split('T')[0] },
-      ...prev,
-    ]);
+  const markRead = (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    fetch(`/api/notifications/${id}/read`, { method: 'POST', headers: getAuthHeaders() }).catch(() => {});
   };
 
-  const markRead = (id: string) =>
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-
-  const markAllRead = () =>
+  const markAllRead = () => {
+    notifications.forEach((n) => {
+      if (!n.read) fetch(`/api/notifications/${n.id}/read`, { method: 'POST', headers: getAuthHeaders() }).catch(() => {});
+    });
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
 
   const dismiss = (id: string) =>
     setNotifications((prev) => prev.filter((n) => n.id !== id));
 
-  return { notifications, unreadCount, open, setOpen, addNotification, markRead, markAllRead, dismiss };
+  return { notifications, unreadCount, open, setOpen, markRead, markAllRead, dismiss };
 };

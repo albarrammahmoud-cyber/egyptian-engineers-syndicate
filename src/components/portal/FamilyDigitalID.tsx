@@ -196,9 +196,13 @@ export const FamilyDigitalID: React.FC = () => {
           </div>
 
           <div className="flex flex-col items-center bg-slate-50 p-4 rounded-2xl border border-slate-200 shrink-0">
-            <QRCodeSVG value={engineer.qrCode} size={112} level="M" />
+            <QRCodeSVG
+              value={engineer.qrSignature ? `${engineer.qrCode}|SIG:${engineer.qrSignature}` : engineer.qrCode}
+              size={112}
+              level="M"
+            />
             <span className="text-[11px] font-mono font-bold text-slate-700 mt-2">{engineer.qrCode}</span>
-            <span className="text-[10px] text-emerald-700 font-bold">يُبرز لدى المتعاقدين للخصم الفوري</span>
+            <span className="text-[10px] text-emerald-700 font-bold">موقع رقمياً (HMAC) • يُبرز للخصم الفوري</span>
           </div>
         </div>
       </div>
@@ -234,7 +238,11 @@ export const FamilyDigitalID: React.FC = () => {
                 )}
               </div>
               <div className="flex flex-col items-center bg-slate-50 p-3 rounded-xl border border-slate-200 shrink-0">
-                <QRCodeSVG value={member.qrCode} size={84} level="M" />
+                <QRCodeSVG
+                  value={member.qrSignature ? `${member.qrCode}|SIG:${member.qrSignature}` : member.qrCode}
+                  size={84}
+                  level="M"
+                />
                 <span className="text-[10px] font-mono text-slate-600 mt-1.5">{member.qrCode}</span>
               </div>
             </div>

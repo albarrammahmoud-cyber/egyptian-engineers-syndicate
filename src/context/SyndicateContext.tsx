@@ -1,6 +1,9 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
+  AdminContentItem,
   AdminRole,
+  AuditLogEntry,
+  AuthUser,
   Committee,
   EducationResource,
   EngineerProfile,
@@ -14,6 +17,7 @@ import {
   PortalSection,
   SocialActivity,
   SuggestedVendor,
+  SupportTicket,
   SyndicateEvent,
   TenderItem,
   Vendor,
@@ -36,7 +40,22 @@ import {
   SYNDICATE_WHATSAPP_NUMBER,
 } from '../data/seedData';
 
+export const AUTH_TOKEN_KEY = 'syndicate_auth_token';
+
+export function getAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY);
+    if (token) headers.Authorization = `Bearer ${token}`;
+  } catch { /* ignore */ }
+  return headers;
+}
+
 interface SyndicateContextType {
+  authUser: AuthUser | null;
+  authToken: string | null;
+  setAuthSession: (user: AuthUser | null, token?: string | null) => void;
+
   interfaceMode: InterfaceMode;
   setInterfaceMode: (mode: InterfaceMode) => void;
   portalSection: PortalSection;
@@ -50,6 +69,7 @@ interface SyndicateContextType {
   dbConnected: boolean;
   canInstallPWA: boolean;
   installPWA: () => Promise<void>;
+  refreshAllData: () => Promise<void>;
 
   engineer: EngineerProfile;
   updateEngineer: (updated: EngineerProfile) => void;
@@ -69,7 +89,7 @@ interface SyndicateContextType {
   committees: Committee[];
   events: SyndicateEvent[];
   bookEventSeat: (eventId: string) => void;
-  addEvent: (ev: Omit<SyndicateEvent, 'id' | 'seatsBooked'>) => void;
+  addEvent: (ev: Omit<SyndicateEvent, 'id' | 'seatsBooked'>) => Promise<void>;
 
   news: NewsItem[];
   addNews: (item: Omit<NewsItem, 'id' | 'date'>) => void;
@@ -81,14 +101,62 @@ interface SyndicateContextType {
   tenders: TenderItem[];
   social: SocialActivity[];
 
+  adminContentItems: AdminContentItem[];
+  createContentItem: (payload: {
+    type: AdminContentItem['type'];
+    title: string;
+    category: string;
+    summary: string;
+    governorate: string;
+    center?: string;
+    committeeId?: string;
+    expiresAt?: string;
+    publishImmediately?: boolean;
+    data?: Record<string, any>;
+  }) => Promise<{ ok: boolean; aiReview?: AdminContentItem['aiReview']; error?: string }>;
+  updateContentStatus: (
+    id: string,
+    status: AdminContentItem['status'],
+    reviewerNote?: string,
+    expiresAt?: string
+  ) => Promise<void>;
+
+  tickets: SupportTicket[];
+  submitTicket: (payload: {
+    kind: SupportTicket['kind'];
+    subject: string;
+    body: string;
+  }) => Promise<boolean>;
+  respondToTicket: (id: string, status: SupportTicket['status'], response: string) => Promise<void>;
+
+  auditLogs: AuditLogEntry[];
+  loadAuditLogs: () => Promise<void>;
+
   buildWhatsAppLink: (entityName: string, serviceCode: string, extraNote?: string) => string;
   toastMessage: string | null;
   showToast: (msg: string) => void;
 }
 
 const SyndicateContext = createContext<SyndicateContextType | null>(null);
+const AUTH_STORAGE_KEY = 'syndicate_auth_user';
 
 export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as AuthUser) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [authToken, setAuthToken] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(AUTH_TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  });
+
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(() => {
     if (window.location.pathname.startsWith('/app')) return 'mobile';
     const params = new URLSearchParams(window.location.search);
@@ -96,19 +164,56 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const nav = window.navigator as unknown as { standalone?: boolean };
     if (nav.standalone === true) return 'mobile';
     if (window.matchMedia?.('(display-mode: standalone)').matches) return 'mobile';
-    // Fall back to persisted PWA mode (per-window sessionStorage, survives logout/login within the PWA)
     try {
       if (sessionStorage.getItem('syndicate_pwa_mode') === 'mobile') return 'mobile';
     } catch { /* noop */ }
     return 'portal';
   });
+
   const [portalSection, setPortalSection] = useState<PortalSection>('home');
   const [selectedGov, setSelectedGov] = useState<string>(DEFAULT_GOVERNORATE);
   const [selectedCenter, setSelectedCenter] = useState<string>(DEFAULT_CENTER);
-  const [adminRole, setAdminRole] = useState<AdminRole>('super_admin');
+  const [adminRole, setAdminRole] = useState<AdminRole>(authUser?.adminRole || 'super_admin');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dbConnected, setDbConnected] = useState<boolean>(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+
+  const [engineer, setEngineer] = useState<EngineerProfile>(INITIAL_ENGINEER);
+  const [vendors, setVendors] = useState<Vendor[]>(INITIAL_VENDORS);
+  const [reports, setReports] = useState<NonComplianceReport[]>(INITIAL_REPORTS);
+  const [suggestedVendors, setSuggestedVendors] = useState<SuggestedVendor[]>([]);
+  const [committees, setCommittees] = useState<Committee[]>(INITIAL_COMMITTEES);
+  const [events, setEvents] = useState<SyndicateEvent[]>(INITIAL_EVENTS);
+  const [news, setNews] = useState<NewsItem[]>(INITIAL_NEWS);
+  const [education, setEducation] = useState<EducationResource[]>(INITIAL_EDUCATION);
+  const [honorRoll, setHonorRoll] = useState<HonorStudent[]>(INITIAL_HONOR_ROLL);
+  const [library, setLibrary] = useState<LibraryResource[]>(INITIAL_LIBRARY);
+  const [jobs, setJobs] = useState<JobOrGrant[]>(INITIAL_JOBS);
+  const [tenders, setTenders] = useState<TenderItem[]>(INITIAL_TENDERS);
+  const [social, setSocial] = useState<SocialActivity[]>(INITIAL_SOCIAL);
+  const [adminContentItems, setAdminContentItems] = useState<AdminContentItem[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((curr) => (curr === msg ? null : curr));
+    }, 3800);
+  }, []);
+
+  const setAuthSession = useCallback((user: AuthUser | null, token?: string | null) => {
+    setAuthUser(user);
+    setAuthToken(token || null);
+    if (user?.adminRole) setAdminRole(user.adminRole);
+    else if (user?.role === 'vendor') setAdminRole('vendor');
+    try {
+      if (user) localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+      else localStorage.removeItem(AUTH_STORAGE_KEY);
+      if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+      else localStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -130,93 +235,103 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      showToast('تم تثبيت تطبيق نقابة المهندسين على جهازك بنجاح!');
-    }
+    if (outcome === 'accepted') showToast('تم تثبيت تطبيق نقابة المهندسين على جهازك بنجاح!');
     setDeferredPrompt(null);
   };
 
-  const [engineer, setEngineer] = useState<EngineerProfile>(INITIAL_ENGINEER);
-  const [vendors, setVendors] = useState<Vendor[]>(INITIAL_VENDORS);
-  const [reports, setReports] = useState<NonComplianceReport[]>(INITIAL_REPORTS);
-  const [suggestedVendors, setSuggestedVendors] = useState<SuggestedVendor[]>([]);
-  const [committees] = useState<Committee[]>(INITIAL_COMMITTEES);
-  const [events, setEvents] = useState<SyndicateEvent[]>(INITIAL_EVENTS);
-  const [news, setNews] = useState<NewsItem[]>(INITIAL_NEWS);
-  const [education] = useState<EducationResource[]>(INITIAL_EDUCATION);
-  const [honorRoll] = useState<HonorStudent[]>(INITIAL_HONOR_ROLL);
-  const [library] = useState<LibraryResource[]>(INITIAL_LIBRARY);
-  const [jobs] = useState<JobOrGrant[]>(INITIAL_JOBS);
-  const [tenders] = useState<TenderItem[]>(INITIAL_TENDERS);
-  const [social] = useState<SocialActivity[]>(INITIAL_SOCIAL);
+  const refreshAllData = useCallback(async () => {
+    try {
+      const headers = getAuthHeaders();
+      const health = await fetch('/api/health');
+      if (!health.ok) return;
 
-  // Sync with SQL Backend API on mount
-  useEffect(() => {
-    let active = true;
-    async function loadFromSQL() {
-      try {
-        const health = await fetch('/api/health');
-        if (!health.ok) return;
-        const [engRes, venRes, repRes, sugRes, evRes] = await Promise.all([
-          fetch('/api/engineer'),
-          fetch('/api/vendors'),
-          fetch('/api/reports'),
-          fetch('/api/suggestions'),
-          fetch('/api/events'),
-        ]);
-        if (!active) return;
-        if (engRes.ok) setEngineer(await engRes.json());
-        if (venRes.ok) setVendors(await venRes.json());
-        if (repRes.ok) setReports(await repRes.json());
-        if (sugRes.ok) setSuggestedVendors(await sugRes.json());
-        if (evRes.ok) setEvents(await evRes.json());
-        setDbConnected(true);
-      } catch {
-        setDbConnected(false);
+      const [engRes, venRes, repRes, sugRes, comRes, evRes, cntRes] = await Promise.all([
+        fetch('/api/engineer', { headers }),
+        fetch('/api/vendors', { headers }),
+        fetch('/api/reports', { headers }),
+        fetch('/api/suggestions', { headers }),
+        fetch('/api/committees', { headers }),
+        fetch('/api/events', { headers }),
+        fetch('/api/content', { headers }),
+      ]);
+
+      if (engRes.ok) setEngineer(await engRes.json());
+      if (venRes.ok) setVendors(await venRes.json());
+      if (repRes.ok) setReports(await repRes.json());
+      if (sugRes.ok) setSuggestedVendors(await sugRes.json());
+      if (comRes.ok) setCommittees(await comRes.json());
+      if (evRes.ok) setEvents(await evRes.json());
+      if (cntRes.ok) {
+        const c = await cntRes.json();
+        if (Array.isArray(c.news)) setNews(c.news);
+        if (Array.isArray(c.education)) setEducation(c.education);
+        if (Array.isArray(c.honorRoll)) setHonorRoll(c.honorRoll);
+        if (Array.isArray(c.library)) setLibrary(c.library);
+        if (Array.isArray(c.jobs)) setJobs(c.jobs);
+        if (Array.isArray(c.tenders)) setTenders(c.tenders);
+        if (Array.isArray(c.social)) setSocial(c.social);
+        if (Array.isArray(c.adminItems)) setAdminContentItems(c.adminItems);
       }
+
+      if (localStorage.getItem(AUTH_TOKEN_KEY)) {
+        const tktRes = await fetch('/api/tickets', { headers });
+        if (tktRes.ok) setTickets(await tktRes.json());
+      }
+      setDbConnected(true);
+    } catch {
+      setDbConnected(false);
     }
-    loadFromSQL();
-    return () => {
-      active = false;
-    };
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((curr) => (curr === msg ? null : curr));
-    }, 3500);
-  };
+  useEffect(() => {
+    refreshAllData();
+  }, [refreshAllData, authToken]);
+
+  const loadAuditLogs = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/audit-logs', { headers: getAuthHeaders() });
+      if (res.ok) setAuditLogs(await res.json());
+    } catch { /* ignore */ }
+  }, []);
 
   const updateEngineer = async (updated: EngineerProfile) => {
     setEngineer(updated);
     try {
-      await fetch(`/api/engineer`, {
+      const res = await fetch(`/api/engineer`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(updated),
       });
-    } catch {
-      // offline fallback — already updated in state
-    }
-    showToast('تم حفظ تعديلات الملف الشخصي بنجاح.');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        if (err.error) {
+          showToast(err.error);
+          return;
+        }
+      }
+    } catch { /* offline fallback */ }
+    showToast('تم حفظ تعديلات الملف الشخصي وتوثيقها في قاعدة البيانات.');
   };
 
-  const addFamilyMember = async (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => {    try {
+  const addFamilyMember = async (member: Omit<FamilyMember, 'id' | 'qrCode' | 'status'>) => {
+    try {
       const res = await fetch('/api/family', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ ...member, engineerId: engineer.id }),
       });
       if (res.ok) {
         const created: FamilyMember = await res.json();
         setEngineer((prev) => ({ ...prev, familyMembers: [...prev.familyMembers, created] }));
-        showToast(`تم حفظ "${member.name}" في قاعدة البيانات وإصدار بطاقة QR بنجاح.`);
+        showToast(`تم حفظ "${member.name}" وإصدار بطاقة QR الموقعة رقمياً.`);
         return;
       }
-    } catch {
-      // fallback below
-    }
+      const err = await res.json().catch(() => ({}));
+      if (err.error) {
+        showToast(err.error);
+        return;
+      }
+    } catch { /* fallback below */ }
     const newId = `fam-${Date.now()}`;
     const suffix = engineer.familyMembers.length + 1;
     setEngineer((prev) => ({
@@ -237,41 +352,42 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       await fetch('/api/vendors', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(vendor),
       });
-    } catch {
-      // ignore offline
-    }
+    } catch { /* ignore offline */ }
   };
 
   const updateVendorStatus = async (vendorId: string, status: VendorStatus, reviewerNote?: string) => {
+    try {
+      const res = await fetch(`/api/vendors/${vendorId}/status`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status, reviewerNote }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'لا تملك صلاحية اعتماد العقود');
+        return;
+      }
+    } catch { /* offline fallback */ }
     setVendors((prev) =>
       prev.map((v) => (v.id === vendorId ? { ...v, status, reviewerNote: reviewerNote ?? v.reviewerNote } : v))
     );
-    try {
-      await fetch(`/api/vendors/${vendorId}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, reviewerNote }),
-      });
-    } catch {
-      // ignore offline
-    }
-    const label =
+    showToast(
       status === 'live'
         ? 'تم اعتماد المورد في قاعدة البيانات ونشره تلقائياً (Live)'
         : status === 'needs_revision'
         ? 'تمت إعادة الطلب للمورد للاستيفاء'
-        : 'تم تحديث حالة المورد';
-    showToast(label);
+        : 'تم تحديث حالة المورد'
+    );
   };
 
   const submitReport = async (report: Omit<NonComplianceReport, 'id' | 'date' | 'status'>) => {
     try {
       const res = await fetch('/api/reports', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(report),
       });
       if (res.ok) {
@@ -280,9 +396,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         showToast('تم تسجيل البلاغ في قاعدة البيانات وإرساله للرقابة النقابية.');
         return;
       }
-    } catch {
-      // fallback
-    }
+    } catch { /* fallback */ }
     setReports((prev) => [
       { ...report, id: `rep-${Date.now()}`, date: new Date().toISOString().split('T')[0], status: 'جديد' },
       ...prev,
@@ -291,12 +405,15 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resolveReport = async (reportId: string) => {
-    setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: 'تمت المعالجة' } : r)));
     try {
-      await fetch(`/api/reports/${reportId}/resolve`, { method: 'PATCH' });
-    } catch {
-      // ignore
-    }
+      const res = await fetch(`/api/reports/${reportId}/resolve`, { method: 'PATCH', headers: getAuthHeaders() });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'غير مصرح بمعالجة البلاغات');
+        return;
+      }
+    } catch { /* ignore */ }
+    setReports((prev) => prev.map((r) => (r.id === reportId ? { ...r, status: 'تمت المعالجة' } : r)));
     showToast('تم تحديث حالة البلاغ إلى: تمت المعالجة.');
   };
 
@@ -304,7 +421,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     try {
       const res = await fetch('/api/suggestions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(suggestion),
       });
       if (res.ok) {
@@ -313,38 +430,173 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         showToast(`شكراً لك! تم حفظ ترشيح "${suggestion.name}" في قاعدة البيانات.`);
         return;
       }
-    } catch {
-      // fallback
-    }
+    } catch { /* fallback */ }
     setSuggestedVendors((prev) => [
       { ...suggestion, id: `sug-${Date.now()}`, date: new Date().toISOString().split('T')[0] },
       ...prev,
     ]);
-    showToast(`شكراً لك! تم تسجيل ترشيح "${suggestion.name}" للتواصل والتعاقد.`);
+    showToast(`شكراً لك! تم تسجيل ترشيح "${suggestion.name}".`);
   };
 
   const bookEventSeat = async (eventId: string) => {
+    try {
+      const res = await fetch(`/api/events/${eventId}/book`, { method: 'POST', headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.alreadyBooked) {
+          showToast('تم حجز مقعدك في هذه الفعالية مسبقاً.');
+          return;
+        }
+      }
+    } catch { /* ignore */ }
     setEvents((prev) =>
       prev.map((ev) =>
         ev.id === eventId && ev.seatsBooked < ev.seatsTotal ? { ...ev, seatsBooked: ev.seatsBooked + 1 } : ev
       )
     );
-    try {
-      await fetch(`/api/events/${eventId}/book`, { method: 'POST' });
-    } catch {
-      // ignore
-    }
     showToast('تم تأكيد حجز مقعدك في الفعالية بنجاح (بدون أي رسوم).');
   };
 
-  const addEvent = (ev: Omit<SyndicateEvent, 'id' | 'seatsBooked'>) => {
-    setEvents((prev) => [{ ...ev, id: `ev-${Date.now()}`, seatsBooked: 0 }, ...prev]);
-    showToast('تمت إضافة الفعالية إلى الأجندة النقابية.');
+  const addEvent = async (ev: Omit<SyndicateEvent, 'id' | 'seatsBooked'>) => {
+    try {
+      const res = await fetch('/api/events', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(ev),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        setEvents((prev) => [created, ...prev]);
+        showToast('تمت إضافة الفعالية إلى الأجندة النقابية وحفظها في SQL.');
+        return;
+      }
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || 'تعذر إضافة الفعالية');
+    } catch {
+      setEvents((prev) => [{ ...ev, id: `ev-${Date.now()}`, seatsBooked: 0 }, ...prev]);
+      showToast('تمت إضافة الفعالية محلياً.');
+    }
   };
 
   const addNews = (item: Omit<NewsItem, 'id' | 'date'>) => {
-    setNews((prev) => [{ ...item, id: `news-${Date.now()}`, date: new Date().toISOString().split('T')[0] }, ...prev]);
-    showToast('تم نشر الخبر في المركز الإعلامي للنقابة.');
+    createContentItem({
+      type: 'news',
+      title: item.title,
+      category: item.category,
+      summary: item.summary,
+      governorate: item.governorate,
+      publishImmediately: true,
+    });
+  };
+
+  const createContentItem: SyndicateContextType['createContentItem'] = async (payload) => {
+    try {
+      const res = await fetch('/api/content', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          ...payload,
+          data: {
+            ...(payload.data || {}),
+            summary: payload.summary,
+            description: payload.summary,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'تعذر حفظ المحتوى');
+        return { ok: false, error: data.error };
+      }
+      await refreshAllData();
+      showToast(
+        data.item?.status === 'published'
+          ? 'تم فحص المحتوى بالذكاء الاصطناعي ونشره بنجاح!'
+          : 'تم إرسال المحتوى إلى قائمة المراجعة والاعتماد البشري قبل النشر.'
+      );
+      return { ok: true, aiReview: data.aiReview };
+    } catch {
+      showToast('تعذر الاتصال بالخادم لحفظ المحتوى');
+      return { ok: false, error: 'offline' };
+    }
+  };
+
+  const updateContentStatus: SyndicateContextType['updateContentStatus'] = async (
+    id,
+    status,
+    reviewerNote,
+    expiresAt
+  ) => {
+    try {
+      const res = await fetch(`/api/content/${id}/status`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status, reviewerNote, expiresAt }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'لا تملك صلاحية اعتماد المحتوى');
+        return;
+      }
+      await refreshAllData();
+      showToast(status === 'published' ? 'تم اعتماد المحتوى ونشره للأعضاء ✓' : 'تم تحديث حالة المحتوى');
+    } catch {
+      showToast('تعذر تحديث حالة المحتوى');
+    }
+  };
+
+  const submitTicket: SyndicateContextType['submitTicket'] = async (payload) => {
+    try {
+      const res = await fetch('/api/tickets', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ ...payload, governorate: selectedGov, center: selectedCenter }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'تعذر إرسال الرسالة');
+        return false;
+      }
+      setTickets((prev) => [data, ...prev]);
+      showToast('تم تسجيل رسالتك بنجاح وإصدار رقم متابعة فوري.');
+      return true;
+    } catch {
+      const localTicket: SupportTicket = {
+        id: `tkt-${Date.now()}`,
+        userId: authUser?.id || 'local',
+        kind: payload.kind,
+        subject: payload.subject,
+        body: payload.body,
+        governorate: selectedGov,
+        center: selectedCenter,
+        status: 'new',
+        priority: 'متوسط',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setTickets((prev) => [localTicket, ...prev]);
+      showToast('تم تسجيل رسالتك بنجاح.');
+      return true;
+    }
+  };
+
+  const respondToTicket: SyndicateContextType['respondToTicket'] = async (id, status, response) => {
+    try {
+      const res = await fetch(`/api/tickets/${id}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status, response }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'لا تملك صلاحية الرد على التذاكر');
+        return;
+      }
+      setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status, response } : t)));
+      showToast('تم حفظ الرد وإرسال إشعار للعضو تلقائياً.');
+    } catch {
+      showToast('تعذر حفظ الرد');
+    }
   };
 
   const buildWhatsAppLink = (entityName: string, serviceCode: string, extraNote?: string) => {
@@ -357,6 +609,9 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   return (
     <SyndicateContext.Provider
       value={{
+        authUser,
+        authToken,
+        setAuthSession,
         interfaceMode,
         setInterfaceMode,
         portalSection,
@@ -370,6 +625,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         dbConnected,
         canInstallPWA: Boolean(deferredPrompt),
         installPWA,
+        refreshAllData,
         engineer,
         updateEngineer,
         addFamilyMember,
@@ -393,6 +649,14 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         jobs,
         tenders,
         social,
+        adminContentItems,
+        createContentItem,
+        updateContentStatus,
+        tickets,
+        submitTicket,
+        respondToTicket,
+        auditLogs,
+        loadAuditLogs,
         buildWhatsAppLink,
         toastMessage,
         showToast,

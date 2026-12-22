@@ -1,6 +1,31 @@
--- قاعدة البيانات العلائقية للمنصة الرقمية لنقابة المهندسين المصرية
--- متوافقة مع SQLite (للتشغيل المحلي المباشر) و PostgreSQL / MySQL
+-- =====================================================================
+-- قاعدة البيانات العلائقية الموحدة — المنصة الرقمية لنقابة المهندسين (نقطة الارتكاز: البحيرة)
+-- متوافقة مع SQLite (التطوير المحلي) و PostgreSQL (الإنتاج السحابي)
+-- جميع البيانات المضمنة تجريبية/مجهولة الهوية وفق المادة السادسة بند 12 من كراسة الشروط
+-- =====================================================================
 
+-- ── 1. الهوية والمصادقة والصلاحيات ─────────────────────────────────────
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  syndicate_number TEXT UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,              -- scrypt(N=16384,r=8,p=1) + salt عشوائي 16 بايت — لا تُخزن كلمات مرور صريحة
+  role TEXT NOT NULL CHECK (role IN ('engineer', 'admin', 'vendor')),
+  admin_role TEXT CHECK (admin_role IS NULL OR admin_role IN ('super_admin', 'governorate_admin', 'contract_reviewer', 'committee_editor', 'support_agent')),
+  governorate TEXT,
+  committee_id TEXT,
+  engineer_id TEXT,
+  vendor_id TEXT,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  last_login_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- ── 2. المهندس والأسرة (الهوية الرقمية) ─────────────────────────────────
 CREATE TABLE IF NOT EXISTS engineers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -22,12 +47,13 @@ CREATE TABLE IF NOT EXISTS family_members (
   relation TEXT NOT NULL,
   national_id TEXT NOT NULL,
   qr_code TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL DEFAULT 'معتمد',
+  status TEXT NOT NULL DEFAULT 'قيد المراجعة',
   proof_document_name TEXT,
   birth_year TEXT,
   FOREIGN KEY (engineer_id) REFERENCES engineers(id) ON DELETE CASCADE
 );
 
+-- ── 3. المتعاقدون والخصومات ─────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS vendors (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
@@ -88,6 +114,17 @@ CREATE TABLE IF NOT EXISTS suggested_vendors (
   date TEXT NOT NULL
 );
 
+-- ── 4. اللجان والفعاليات ───────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS committees (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  chairperson TEXT NOT NULL,
+  description TEXT NOT NULL,
+  achievements TEXT NOT NULL DEFAULT '[]',   -- JSON array
+  whatsapp_code TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -104,14 +141,106 @@ CREATE TABLE IF NOT EXISTS events (
   code TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS news (
+CREATE TABLE IF NOT EXISTS event_bookings (
   id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  summary TEXT NOT NULL,
-  date TEXT NOT NULL,
-  governorate TEXT NOT NULL,
-  category TEXT NOT NULL
+  event_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (event_id, user_id),
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 );
 
+-- ── 5. مخزن المحتوى الموحد مع دورة المراجعة والاعتماد وانتهاء الصلاحية ─────
+-- (أخبار، مواد تعليمية، لوحة الشرف، المكتبة، الوظائف والمنح، المناقصات، الرحلات والتطوع)
+CREATE TABLE IF NOT EXISTS content_items (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('news', 'education', 'honor', 'library', 'job', 'tender', 'social')),
+  title TEXT NOT NULL,
+  category TEXT,
+  governorate TEXT,
+  center TEXT,
+  committee_id TEXT,
+  code TEXT,
+  data TEXT NOT NULL DEFAULT '{}',           -- JSON: الحقول الخاصة بكل نوع
+  status TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('draft', 'pending_review', 'published', 'rejected', 'archived')),
+  expires_at TEXT,                           -- يُخفى المحتوى تلقائياً بعد هذا التاريخ
+  created_by TEXT,
+  approved_by TEXT,
+  reviewer_note TEXT,
+  ai_review TEXT,                            -- نتيجة مراجعة الذكاء الاصطناعي الاسترشادية (JSON)
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- ── 6. دليل الرواتب الاسترشادي (عينات مجهولة الهوية) ──────────────────────
+CREATE TABLE IF NOT EXISTS salary_samples (
+  id TEXT PRIMARY KEY,
+  division TEXT NOT NULL,
+  experience_band TEXT NOT NULL,
+  governorate TEXT NOT NULL,
+  monthly_salary INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  collected_at TEXT NOT NULL
+);
+
+-- ── 7. التواصل والشكاوى والمقترحات واسأل خبيراً ───────────────────────────
+CREATE TABLE IF NOT EXISTS tickets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('inquiry', 'complaint', 'suggestion', 'expert')),
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  governorate TEXT,
+  center TEXT,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'resolved', 'closed')),
+  priority TEXT,
+  ai_triage TEXT,
+  response TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- ── 8. الإشعارات ───────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,                              -- NULL = إشعار عام لجميع الأعضاء
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  governorate TEXT,
+  expires_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notification_reads (
+  notification_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (notification_id, user_id)
+);
+
+-- ── 9. سجل العمليات والمساءلة (Audit Trail) ───────────────────────────────
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT,
+  actor_name TEXT,
+  actor_role TEXT,
+  action TEXT NOT NULL,
+  entity TEXT,
+  entity_id TEXT,
+  details TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- ── الفهارس ───────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_branches_gov_center ON vendor_branches(governorate, center);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status);
+CREATE INDEX IF NOT EXISTS idx_content_type_status ON content_items(type, status);
+CREATE INDEX IF NOT EXISTS idx_content_expiry ON content_items(expires_at);
+CREATE INDEX IF NOT EXISTS idx_salary_lookup ON salary_samples(division, experience_band, governorate);
+CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
