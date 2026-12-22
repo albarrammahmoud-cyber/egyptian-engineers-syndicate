@@ -18,10 +18,12 @@ import {
   Clock,
   Archive,
   Send,
+  LayoutGrid,
 } from 'lucide-react';
 import { getAuthHeaders, useSyndicate } from '../../context/SyndicateContext';
 import { AdminContentItem, AdminRole } from '../../types';
 import { PdfReports } from './PdfReports';
+import { VendorMatrixInquiry } from './VendorMatrixInquiry';
 
 interface LookupResult {
   id: string;
@@ -33,7 +35,7 @@ interface LookupResult {
   terms: string;
 }
 
-type AdminTab = 'lookup' | 'cms' | 'contracts' | 'reports' | 'governance' | 'pdf';
+type AdminTab = 'lookup' | 'vendor_matrix' | 'cms' | 'contracts' | 'reports' | 'governance' | 'pdf';
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -413,6 +415,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const pendingVendors = vendors.filter((v) => v.status === 'pending_review');
+  const prospectiveVendors = vendors.filter((v) => v.submissionType === 'interest_only');
   const liveVendors = vendors.filter((v) => v.status === 'live');
   const pendingContent = adminContentItems.filter((c) => c.status === 'pending_review');
   const expiredContent = adminContentItems.filter((c) => c.isExpired);
@@ -467,6 +470,7 @@ export const AdminDashboard: React.FC = () => {
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'lookup' as AdminTab, label: 'الاستعلام الفوري', icon: <Search className="w-4 h-4" /> },
+          { id: 'vendor_matrix' as AdminTab, label: `عروض الموردين ومصفوفة الخدمات (${prospectiveVendors.length})`, icon: <LayoutGrid className="w-4 h-4" /> },
           { id: 'cms' as AdminTab, label: `إدارة المحتوى والاعتماد (${pendingContent.length})`, icon: <Newspaper className="w-4 h-4" /> },
           { id: 'contracts' as AdminTab, label: `عقود الموردين (${pendingVendors.length})`, icon: <FileCheck className="w-4 h-4" /> },
           { id: 'reports' as AdminTab, label: `الشكاوى والبلاغات (${tickets.length + reports.length})`, icon: <AlertTriangle className="w-4 h-4" /> },
@@ -545,6 +549,9 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB 1.5: Prospective Vendors Bank & Service Matrix Inquiry */}
+      {activeAdminTab === 'vendor_matrix' && <VendorMatrixInquiry />}
 
       {/* TAB 2: Central Content Management, AI Dedup Check, Approval Workflow & Expiry */}
       {activeAdminTab === 'cms' && (

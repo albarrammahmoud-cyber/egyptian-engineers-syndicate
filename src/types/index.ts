@@ -1,5 +1,9 @@
 export type InterfaceMode = 'portal' | 'mobile' | 'vendor' | 'admin';
 
+export type PlatformTheme = 'light' | 'dark' | 'creative';
+
+export type VendorSubmissionType = 'full_contract' | 'interest_only';
+
 export type PortalSection =
   | 'home'
   | 'family'
@@ -107,6 +111,9 @@ export interface Vendor {
   contactPhone: string;
   whatsappNumber: string;
   status: VendorStatus;
+  submissionType?: VendorSubmissionType;
+  contactPerson?: string;
+  proposalNote?: string;
   signedContractFile?: string;
   reviewerNote?: string;
   branches: VendorBranch[];

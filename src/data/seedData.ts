@@ -374,6 +374,52 @@ export const INITIAL_VENDORS: Vendor[] = [
       { id: 'd-17', serviceName: 'تقييم وجلسات التخاطب للأطفال', discountPercent: 25, terms: 'تطبق على باقة 10 جلسات فأكثر' },
     ],
   },
+  {
+    id: 'v-prosp-1',
+    code: 'LEAD-BEH-301',
+    name: 'مستشفى دار الشفاء التخصصي بدمنهور',
+    sector: 'medical',
+    category: 'المستشفيات',
+    description: 'مستشفى متعدد التخصصات يضم غرف عمليات مجهزة وعناية مركزة وحضّانات أطفال وطوارئ 24 ساعة.',
+    commercialRegister: 'غير مرفق (عرض مبدئي)',
+    taxCard: 'غير مرفق (عرض مبدئي)',
+    contactPhone: '0453377100',
+    whatsappNumber: '201011223301',
+    status: 'draft',
+    submissionType: 'interest_only',
+    contactPerson: 'د. شريف عبد المنعم — مدير التعاقدات',
+    proposalNote: 'نرغب في تقديم خصم خاص لمهندسي البحيرة وأسرهم تمهيداً لتوقيع البروتوكول.',
+    createdAt: '2026-12-10',
+    branches: [
+      { id: 'pb-1', governorate: 'البحيرة', center: 'دمنهور', address: 'شارع عبد السلام الشاذلي، بجوار المحافظة', phone: '0453377100' },
+    ],
+    discounts: [
+      { id: 'pd-1', serviceName: 'الكشف بالعيادات الخارجية والطوارئ', discountPercent: 30, terms: 'خصم مقترح للمهندس والأسرة' },
+    ],
+  },
+  {
+    id: 'v-prosp-2',
+    code: 'LEAD-BEH-302',
+    name: 'مركز دلتا سكان للأشعة التشخيصية والرنين',
+    sector: 'medical',
+    category: 'مراكز الأشعة',
+    description: 'رنين مغناطيسي مفتوح، أشعة مقطعية متعددة المقاطع، ودوبلر ملون.',
+    commercialRegister: 'CR-77120-BEH',
+    taxCard: 'غير مرفق (عرض مبدئي)',
+    contactPhone: '0452248800',
+    whatsappNumber: '201022334402',
+    status: 'draft',
+    submissionType: 'interest_only',
+    contactPerson: 'أ. محمد رجب — المدير الإداري',
+    proposalNote: 'مستعدون لتفعيل الخصم فور معاينة لجنة الرعاية الصحية.',
+    createdAt: '2026-12-12',
+    branches: [
+      { id: 'pb-3', governorate: 'البحيرة', center: 'كفر الدوار', address: 'شارع المحكمة، برج النور الطبي', phone: '0452248800' },
+    ],
+    discounts: [
+      { id: 'pd-3', serviceName: 'أشعة الرنين المغناطيسي والأشعة المقطعية', discountPercent: 35, terms: 'عرض مبدئي خاص لنقابة المهندسين' },
+    ],
+  },
 ];
 
 export const INITIAL_REPORTS: NonComplianceReport[] = [

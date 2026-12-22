@@ -114,6 +114,9 @@ export async function withTransaction(fn) {
 // ترحيلات تدريجية آمنة لقواعد البيانات القائمة (لا تفشل إذا كان العمود موجوداً)
 const MIGRATIONS = [
   'ALTER TABLE vendors ADD COLUMN owner_user_id TEXT',
+  "ALTER TABLE vendors ADD COLUMN submission_type TEXT NOT NULL DEFAULT 'full_contract'",
+  'ALTER TABLE vendors ADD COLUMN contact_person TEXT',
+  'ALTER TABLE vendors ADD COLUMN proposal_note TEXT',
 ];
 
 async function runMigrations() {

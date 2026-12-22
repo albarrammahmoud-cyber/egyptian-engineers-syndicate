@@ -215,3 +215,46 @@ test('8. دورة الشكاوى والمقترحات وسجل التدقيق و
   assert.equal(logs.status, 200);
   assert.ok(logs.data.some((l) => l.action === 'DB_BACKUP_RESTORE'));
 });
+
+test('9. تسجيل عرض مورد مبدئي بدون تعاقد فعلي والاستعلام عنه بمصفوفة الخدمات والمحافظة', async () => {
+  // 1. تسجيل منشأة تحاليل جديدة في مركز رشيد بدون إتمام تعاقد فعلي
+  const created = await api('/api/vendors/prospective', {
+    method: 'POST',
+    body: {
+      name: 'معامل النخبة للتحاليل الطبية — رشيد',
+      sector: 'medical',
+      category: 'معامل التحاليل',
+      description: 'تحاليل شاملة وسحب منزلي مجاني',
+      contactPerson: 'د. هيثم زكي',
+      contactPhone: '0452921122',
+      proposalNote: 'خصم مبدئي 45% لصالح أعضاء نقابة البحيرة',
+      branches: [
+        { governorate: 'البحيرة', center: 'رشيد', address: 'شارع البحر، أمام المستشفى العام', phone: '0452921122' },
+      ],
+      discounts: [
+        { serviceName: 'كافة التحاليل الطبية الدورية', discountPercent: 45, terms: 'عرض مقترح للنقابة' },
+      ],
+    },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.submissionType, 'interest_only');
+  assert.equal(created.data.status, 'draft');
+
+  // 2. الاستعلام عبر مصفوفة الخدمات (معامل التحاليل + محافظة البحيرة + عروض بدون تعاقد)
+  const matrixQuery = await api(
+    `/api/vendors?governorate=${encodeURIComponent('البحيرة')}&category=${encodeURIComponent('معامل التحاليل')}&submissionType=interest_only`
+  );
+  assert.equal(matrixQuery.status, 200);
+  assert.ok(matrixQuery.data.some((v) => v.name.includes('معامل النخبة')));
+  assert.ok(matrixQuery.data.every((v) => v.status !== 'live'));
+
+  // 3. ترقية العرض المبدئي إلى قائمة مراجعة العقود بواسطة مسؤول التعاقدات
+  const superDemo = await api('/api/auth/demo-login', { method: 'POST', body: { userId: 'usr-adm-super' } });
+  const promoted = await api(`/api/vendors/${created.data.id}/status`, {
+    method: 'PATCH',
+    token: superDemo.data.token,
+    body: { status: 'pending_review', reviewerNote: 'تم استلام العقد الموقع للمراجعة' },
+  });
+  assert.equal(promoted.status, 200);
+  assert.equal(promoted.data.submissionType, 'full_contract');
+});

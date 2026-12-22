@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, LogIn, UserPlus, AlertCircle, ShieldCheck, Mail } from 'lucide-react';
 import { SyndicateLogo } from '../SyndicateLogo';
+import { ThemeSwitcher } from '../ThemeSwitcher';
 import type { AuthUser } from '../../types';
 import { GOVERNORATES } from '../../data/governorates';
 
@@ -169,6 +170,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, isMobileApp = fal
       dir="rtl"
     >
       <div className="w-full max-w-lg space-y-5">
+        {/* Theme Switcher Bar on Login Screen */}
+        <div className="flex justify-center">
+          <ThemeSwitcher />
+        </div>
         {/* Logo & Header */}
         <div className="text-center space-y-2.5">
           <div className="inline-flex items-center justify-center">

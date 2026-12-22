@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS vendors (
   status TEXT NOT NULL CHECK (status IN ('draft', 'completing', 'awaiting_signature', 'pending_review', 'live', 'needs_revision')),
   signed_contract_file TEXT,
   reviewer_note TEXT,
+  submission_type TEXT NOT NULL DEFAULT 'full_contract',
+  contact_person TEXT,
+  proposal_note TEXT,
   created_at TEXT NOT NULL
 );
 

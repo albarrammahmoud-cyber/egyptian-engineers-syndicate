@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { SyndicateLogo } from '../SyndicateLogo';
+import { ThemeSwitcher } from '../ThemeSwitcher';
 import type { SupportTicket } from '../../types';
 
 interface MobileAppViewProps {
@@ -180,6 +181,7 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
                 <span className="font-extrabold text-amber-300">نقابة المهندسين بالبحيرة</span>
               </div>
               <div className="flex items-center gap-1.5">
+                <ThemeSwitcher compact />
                 {onOpenNotifications && (
                   <button
                     onClick={onOpenNotifications}

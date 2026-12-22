@@ -14,6 +14,7 @@ import {
   LibraryResource,
   NewsItem,
   NonComplianceReport,
+  PlatformTheme,
   PortalSection,
   SocialActivity,
   SuggestedVendor,
@@ -58,6 +59,8 @@ interface SyndicateContextType {
 
   interfaceMode: InterfaceMode;
   setInterfaceMode: (mode: InterfaceMode) => void;
+  theme: PlatformTheme;
+  setTheme: (theme: PlatformTheme) => void;
   portalSection: PortalSection;
   setPortalSection: (sec: PortalSection) => void;
   selectedGov: string;
@@ -77,6 +80,20 @@ interface SyndicateContextType {
 
   vendors: Vendor[];
   addOrUpdateVendor: (vendor: Vendor) => void;
+  submitProspectiveVendor: (payload: {
+    name: string;
+    sector: Vendor['sector'];
+    category: string;
+    description: string;
+    commercialRegister?: string;
+    taxCard?: string;
+    contactPerson: string;
+    contactPhone: string;
+    whatsappNumber?: string;
+    proposalNote?: string;
+    branches: Vendor['branches'];
+    discounts: Vendor['discounts'];
+  }) => Promise<{ ok: boolean; vendor?: Vendor; error?: string }>;
   updateVendorStatus: (vendorId: string, status: VendorStatus, reviewerNote?: string) => void;
 
   reports: NonComplianceReport[];
@@ -171,6 +188,28 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   });
 
   const [portalSection, setPortalSection] = useState<PortalSection>('home');
+  const [theme, setThemeState] = useState<PlatformTheme>(() => {
+    try {
+      const saved = localStorage.getItem('syndicate_platform_theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'creative') return saved;
+    } catch { /* ignore */ }
+    return 'light';
+  });
+
+  const setTheme = useCallback((next: PlatformTheme) => {
+    setThemeState(next);
+    try {
+      localStorage.setItem('syndicate_platform_theme', next);
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#070e1b' : theme === 'creative' ? '#17103a' : '#0B1F3A');
+    }
+  }, [theme]);
   const [selectedGov, setSelectedGov] = useState<string>(DEFAULT_GOVERNORATE);
   const [selectedCenter, setSelectedCenter] = useState<string>(DEFAULT_CENTER);
   const [adminRole, setAdminRole] = useState<AdminRole>(authUser?.adminRole || 'super_admin');
@@ -358,6 +397,47 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch { /* ignore offline */ }
   };
 
+  const submitProspectiveVendor: SyndicateContextType['submitProspectiveVendor'] = async (payload) => {
+    try {
+      const res = await fetch('/api/vendors/prospective', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'تعذر حفظ بيانات المنشأة');
+        return { ok: false, error: data.error };
+      }
+      setVendors((prev) => [data, ...prev]);
+      showToast('تم حفظ بيانات المنشأة والفروع والخصومات المقترحة في قاعدة بيانات النقابة بنجاح!');
+      return { ok: true, vendor: data };
+    } catch {
+      const fallbackVendor: Vendor = {
+        id: `lead-${Date.now()}`,
+        code: `LEAD-${Math.floor(1000 + Math.random() * 9000)}`,
+        name: payload.name,
+        sector: payload.sector,
+        category: payload.category,
+        description: payload.description,
+        commercialRegister: payload.commercialRegister || 'غير مرفق (عرض مبدئي)',
+        taxCard: payload.taxCard || 'غير مرفق (عرض مبدئي)',
+        contactPhone: payload.contactPhone,
+        whatsappNumber: payload.whatsappNumber || payload.contactPhone,
+        status: 'draft',
+        submissionType: 'interest_only',
+        contactPerson: payload.contactPerson,
+        proposalNote: payload.proposalNote,
+        branches: payload.branches,
+        discounts: payload.discounts,
+        createdAt: new Date().toISOString().slice(0, 10),
+      };
+      setVendors((prev) => [fallbackVendor, ...prev]);
+      showToast('تم حفظ العرض المبدئي للمنشأة بنجاح.');
+      return { ok: true, vendor: fallbackVendor };
+    }
+  };
+
   const updateVendorStatus = async (vendorId: string, status: VendorStatus, reviewerNote?: string) => {
     try {
       const res = await fetch(`/api/vendors/${vendorId}/status`, {
@@ -372,7 +452,16 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     } catch { /* offline fallback */ }
     setVendors((prev) =>
-      prev.map((v) => (v.id === vendorId ? { ...v, status, reviewerNote: reviewerNote ?? v.reviewerNote } : v))
+      prev.map((v) =>
+        v.id === vendorId
+          ? {
+              ...v,
+              status,
+              submissionType: ['pending_review', 'live'].includes(status) ? 'full_contract' : v.submissionType,
+              reviewerNote: reviewerNote ?? v.reviewerNote,
+            }
+          : v
+      )
     );
     showToast(
       status === 'live'
@@ -614,6 +703,8 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setAuthSession,
         interfaceMode,
         setInterfaceMode,
+        theme,
+        setTheme,
         portalSection,
         setPortalSection,
         selectedGov,
@@ -631,6 +722,7 @@ export const SyndicateProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         addFamilyMember,
         vendors,
         addOrUpdateVendor,
+        submitProspectiveVendor,
         updateVendorStatus,
         reports,
         submitReport,

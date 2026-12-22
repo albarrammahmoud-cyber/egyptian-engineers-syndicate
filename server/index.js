@@ -420,39 +420,147 @@ app.post('/api/family', requireAuth, async (req, res, next) => {
   }
 });
 
-// ── 4. المتعاقدون والخصومات ────────────────────────────────────────────────
-app.get('/api/vendors', async (_req, res, next) => {
+// ── 4. المتعاقدون والخصومات وعروض الرغبة المبدئية (بدون تعاقد) ─────────────
+app.get('/api/vendors', async (req, res, next) => {
   try {
+    const { governorate, center, category, submissionType } = req.query;
     const [vendors, branches, discounts] = await Promise.all([
       queryAll('SELECT * FROM vendors ORDER BY created_at DESC'),
       queryAll('SELECT * FROM vendor_branches'),
       queryAll('SELECT * FROM vendor_discounts'),
     ]);
 
-    res.json(
-      vendors.map((vn) => ({
-        id: vn.id,
-        code: vn.code,
-        name: vn.name,
-        sector: vn.sector,
-        category: vn.category,
-        description: vn.description,
-        commercialRegister: vn.commercial_register,
-        taxCard: vn.tax_card,
-        contactPhone: vn.contact_phone,
-        whatsappNumber: vn.whatsapp_number,
-        status: vn.status,
-        signedContractFile: vn.signed_contract_file,
-        reviewerNote: vn.reviewer_note,
-        createdAt: vn.created_at,
-        branches: branches
-          .filter((b) => b.vendor_id === vn.id)
-          .map((b) => ({ id: b.id, governorate: b.governorate, center: b.center, address: b.address, phone: b.phone })),
-        discounts: discounts
-          .filter((d) => d.vendor_id === vn.id)
-          .map((d) => ({ id: d.id, serviceName: d.service_name, discountPercent: d.discount_percent, terms: d.terms })),
-      }))
-    );
+    let mapped = vendors.map((vn) => ({
+      id: vn.id,
+      code: vn.code,
+      name: vn.name,
+      sector: vn.sector,
+      category: vn.category,
+      description: vn.description,
+      commercialRegister: vn.commercial_register,
+      taxCard: vn.tax_card,
+      contactPhone: vn.contact_phone,
+      whatsappNumber: vn.whatsapp_number,
+      status: vn.status,
+      submissionType: vn.submission_type || 'full_contract',
+      contactPerson: vn.contact_person || undefined,
+      proposalNote: vn.proposal_note || undefined,
+      signedContractFile: vn.signed_contract_file,
+      reviewerNote: vn.reviewer_note,
+      createdAt: vn.created_at,
+      branches: branches
+        .filter((b) => b.vendor_id === vn.id)
+        .map((b) => ({ id: b.id, governorate: b.governorate, center: b.center, address: b.address, phone: b.phone })),
+      discounts: discounts
+        .filter((d) => d.vendor_id === vn.id)
+        .map((d) => ({ id: d.id, serviceName: d.service_name, discountPercent: d.discount_percent, terms: d.terms })),
+    }));
+
+    if (submissionType && submissionType !== 'all') {
+      mapped = mapped.filter((vItem) => vItem.submissionType === submissionType);
+    }
+    if (category && category !== 'الكل' && category !== 'all') {
+      mapped = mapped.filter((vItem) => vItem.category === category);
+    }
+    if (governorate && governorate !== 'الكل' && governorate !== 'all') {
+      mapped = mapped.filter((vItem) =>
+        vItem.branches.some((b) => b.governorate === governorate && (!center || center === 'الكل' || b.center === center))
+      );
+    }
+
+    res.json(mapped);
+  } catch (err) {
+    next(err);
+  }
+});
+
+const prospectiveLimiter = rateLimit({ windowMs: 60_000, max: 15 });
+
+// تسجيل بيانات منشأة وفروعها وخصوماتها المقترحة لصالح النقابة بدون إتمام تعاقد فعلي
+app.post('/api/vendors/prospective', prospectiveLimiter, async (req, res, next) => {
+  try {
+    const vn = req.body || {};
+    const id = newId('lead');
+    const code = `LEAD-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+    const name = v.str(vn.name, 'اسم المنشأة', { min: 3, max: 160 });
+    const sector = v.oneOf(vn.sector, 'القطاع', ['medical', 'commercial']);
+    const category = v.str(vn.category, 'تصنيف الخدمة من المصفوفة', { max: 100 });
+    const description = v.str(vn.description || category, 'وصف الخدمات المقدمة', { max: 500 });
+    const cr = v.str(vn.commercialRegister || 'غير مرفق (عرض مبدئي)', 'السجل التجاري', { max: 60 });
+    const tc = v.str(vn.taxCard || 'غير مرفق (عرض مبدئي)', 'البطاقة الضريبية', { max: 60 });
+    const contactPhone = v.phone(vn.contactPhone);
+    const whatsappNumber = v.str(vn.whatsappNumber || `2${contactPhone.replace(/^\+?2?/, '')}`, 'رقم واتساب', { max: 30 });
+    const contactPerson = v.str(vn.contactPerson || 'مسؤول المنشأة', 'مسؤول التواصل', { max: 120 });
+    const proposalNote = v.str(vn.proposalNote || '', 'ملاحظات العرض المقترح', { max: 500, optional: true });
+
+    const branchList = Array.isArray(vn.branches) ? vn.branches : [];
+    const discountList = Array.isArray(vn.discounts) ? vn.discounts : [];
+    if (branchList.length === 0) throw new ValidationError('يرجى إضافة فرع واحد على الأقل داخل المحافظة');
+    if (discountList.length === 0) throw new ValidationError('يرجى إضافة بند خصم مقترح واحد على الأقل');
+
+    const createdAt = today();
+    const savedBranches = [];
+    const savedDiscounts = [];
+
+    await withTransaction(async (tx) => {
+      await tx.execute(
+        `INSERT INTO vendors (id, code, name, sector, category, description, commercial_register, tax_card, contact_phone, whatsapp_number, status, submission_type, contact_person, proposal_note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 'interest_only', ?, ?, ?)`,
+        [id, code, name, sector, category, description, cr, tc, contactPhone, whatsappNumber, contactPerson, proposalNote || null, createdAt]
+      );
+
+      for (const b of branchList) {
+        const bid = b.id || newId('pbr');
+        const bgov = v.str(b.governorate || 'البحيرة', 'محافظة الفرع', { max: 60 });
+        const bcen = v.str(b.center || 'دمنهور', 'مركز الفرع', { max: 60 });
+        const baddr = v.str(b.address, 'عنوان الفرع', { max: 200 });
+        const bph = v.str(b.phone || contactPhone, 'هاتف الفرع', { max: 30 });
+        await tx.execute(
+          'INSERT INTO vendor_branches (id, vendor_id, governorate, center, address, phone) VALUES (?, ?, ?, ?, ?, ?)',
+          [bid, id, bgov, bcen, baddr, bph]
+        );
+        savedBranches.push({ id: bid, governorate: bgov, center: bcen, address: baddr, phone: bph });
+      }
+
+      for (const d of discountList) {
+        const did = d.id || newId('pdsc');
+        const sname = v.str(d.serviceName, 'اسم الخدمة', { max: 160 });
+        const pct = v.int(d.discountPercent, 'نسبة الخصم المقترحة', { min: 1, max: 95 });
+        const dterms = v.str(d.terms || 'عرض مقترح لصالح النقابة', 'الشروط', { max: 200 });
+        await tx.execute(
+          'INSERT INTO vendor_discounts (id, vendor_id, service_name, discount_percent, terms) VALUES (?, ?, ?, ?, ?)',
+          [did, id, sname, pct, dterms]
+        );
+        savedDiscounts.push({ id: did, serviceName: sname, discountPercent: pct, terms: dterms });
+      }
+    });
+
+    await writeAudit(req, {
+      action: 'VENDOR_PROSPECTIVE_SUBMIT',
+      entity: 'vendor',
+      entityId: id,
+      details: `تسجيل عرض مبدئي بدون تعاقد: ${name} (${category})`,
+    });
+
+    res.status(201).json({
+      id,
+      code,
+      name,
+      sector,
+      category,
+      description,
+      commercialRegister: cr,
+      taxCard: tc,
+      contactPhone,
+      whatsappNumber,
+      status: 'draft',
+      submissionType: 'interest_only',
+      contactPerson,
+      proposalNote: proposalNote || undefined,
+      branches: savedBranches,
+      discounts: savedDiscounts,
+      createdAt,
+    });
   } catch (err) {
     next(err);
   }
@@ -467,12 +575,14 @@ app.post('/api/vendors', requireAuth, async (req, res, next) => {
     const sector = v.oneOf(vn.sector, 'القطاع', ['medical', 'commercial']);
     const category = v.str(vn.category, 'التصنيف', { max: 100 });
     const description = v.str(vn.description, 'وصف المنشأة', { max: 500 });
-    const cr = v.str(vn.commercialRegister, 'السجل التجاري', { max: 60 });
-    const tc = v.str(vn.taxCard, 'البطاقة الضريبية', { max: 60 });
+    const cr = v.str(vn.commercialRegister || 'غير مرفق', 'السجل التجاري', { max: 60 });
+    const tc = v.str(vn.taxCard || 'غير مرفق', 'البطاقة الضريبية', { max: 60 });
     const contactPhone = v.str(vn.contactPhone, 'رقم التواصل', { max: 30 });
     const whatsappNumber = v.str(vn.whatsappNumber || contactPhone, 'رقم واتساب', { max: 30 });
-    // لا يمكن للمورد نشر نفسه مباشرة كـ live — يلزم اعتماد مسؤول التعاقدات
-    const requestedStatus = v.oneOf(vn.status || 'pending_review', 'الحالة', [
+    const submissionType = v.oneOf(vn.submissionType || 'full_contract', 'نوع التقديم', ['full_contract', 'interest_only']);
+    const contactPerson = v.str(vn.contactPerson || '', 'مسؤول التواصل', { max: 120, optional: true });
+    const proposalNote = v.str(vn.proposalNote || '', 'ملاحظات العرض', { max: 500, optional: true });
+    const requestedStatus = v.oneOf(vn.status || (submissionType === 'interest_only' ? 'draft' : 'pending_review'), 'الحالة', [
       'draft',
       'completing',
       'awaiting_signature',
@@ -485,12 +595,30 @@ app.post('/api/vendors', requireAuth, async (req, res, next) => {
 
     await withTransaction(async (tx) => {
       await tx.execute(
-        `INSERT INTO vendors (id, code, name, sector, category, description, commercial_register, tax_card, contact_phone, whatsapp_number, status, signed_contract_file, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO vendors (id, code, name, sector, category, description, commercial_register, tax_card, contact_phone, whatsapp_number, status, submission_type, contact_person, proposal_note, signed_contract_file, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, sector=excluded.sector, category=excluded.category,
-           description=excluded.description, status=excluded.status, signed_contract_file=excluded.signed_contract_file`,
-        [id, code, name, sector, category, description, cr, tc, contactPhone, whatsappNumber, safeStatus, vn.signedContractFile || null, vn.createdAt || today()]
+           description=excluded.description, status=excluded.status, submission_type=excluded.submission_type,
+           contact_person=excluded.contact_person, proposal_note=excluded.proposal_note, signed_contract_file=excluded.signed_contract_file`,
+        [
+          id,
+          code,
+          name,
+          sector,
+          category,
+          description,
+          cr,
+          tc,
+          contactPhone,
+          whatsappNumber,
+          safeStatus,
+          submissionType,
+          contactPerson || null,
+          proposalNote || null,
+          vn.signedContractFile || null,
+          vn.createdAt || today(),
+        ]
       );
 
       await tx.execute('DELETE FROM vendor_branches WHERE vendor_id = ?', [id]);
@@ -510,7 +638,7 @@ app.post('/api/vendors', requireAuth, async (req, res, next) => {
       }
     });
     await writeAudit(req, { action: 'VENDOR_SUBMIT', entity: 'vendor', entityId: id, details: `تسجيل/تحديث مورد: ${name} (${safeStatus})` });
-    res.status(201).json({ ...vn, id, code, status: safeStatus });
+    res.status(201).json({ ...vn, id, code, status: safeStatus, submissionType });
   } catch (err) {
     next(err);
   }
@@ -521,9 +649,19 @@ app.patch('/api/vendors/:id/status', requirePerm('vendors.review'), async (req, 
     const { id } = req.params;
     const status = v.oneOf(req.body?.status, 'حالة الاعتماد', ['live', 'needs_revision', 'pending_review', 'draft']);
     const reviewerNote = v.str(req.body?.reviewerNote || '', 'ملاحظة المراجع', { max: 400, optional: true });
-    await execute('UPDATE vendors SET status = ?, reviewer_note = ? WHERE id = ?', [status, reviewerNote || null, id]);
+    const nextSubmissionType = ['pending_review', 'live'].includes(status) ? 'full_contract' : undefined;
+    if (nextSubmissionType) {
+      await execute('UPDATE vendors SET status = ?, submission_type = ?, reviewer_note = ? WHERE id = ?', [
+        status,
+        nextSubmissionType,
+        reviewerNote || null,
+        id,
+      ]);
+    } else {
+      await execute('UPDATE vendors SET status = ?, reviewer_note = ? WHERE id = ?', [status, reviewerNote || null, id]);
+    }
     await writeAudit(req, { action: `VENDOR_STATUS_${status.toUpperCase()}`, entity: 'vendor', entityId: id, details: reviewerNote || `تغيير حالة المورد إلى ${status}` });
-    res.json({ ok: true, id, status });
+    res.json({ ok: true, id, status, submissionType: nextSubmissionType });
   } catch (err) {
     next(err);
   }

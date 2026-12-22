@@ -16,6 +16,7 @@ import { useSyndicate } from '../context/SyndicateContext';
 import { GOVERNORATES } from '../data/governorates';
 import { InterfaceMode, AuthUser } from '../types';
 import { SyndicateLogo } from './SyndicateLogo';
+import { ThemeSwitcher } from './ThemeSwitcher';
 
 interface TopBarProps {
   authUser?: AuthUser | null;
@@ -75,6 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="hidden sm:inline">نقابة المهندسين بالبحيرة — لجنة التحول الرقمي • مسابقة «رواد الهندسة الرقمية» (منظومة غير مالية • QR موقع رقمياً)</span>
           </div>
           <div className="flex items-center gap-2 text-slate-300">
+            <ThemeSwitcher />
             <span
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                 dbConnected ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-amber-500/20 text-amber-300'

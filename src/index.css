@@ -1,8 +1,30 @@
 @import "tailwindcss";
 
 @layer base {
-  :root {
+  :root,
+  html[data-theme="light"] {
     --font-sans: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+    --theme-bg: #f8fafc;
+    --theme-text: #0f172a;
+    --theme-scroll-track: #f1f5f9;
+    --theme-scroll-thumb: #94a3b8;
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    --theme-bg: #070e1b;
+    --theme-text: #e2e8f0;
+    --theme-scroll-track: #0b1426;
+    --theme-scroll-thumb: #334155;
+    color-scheme: dark;
+  }
+
+  html[data-theme="creative"] {
+    --theme-bg: #f3f0ff;
+    --theme-text: #14102b;
+    --theme-scroll-track: #ede9fe;
+    --theme-scroll-thumb: #7c3aed;
+    color-scheme: light;
   }
 
   html {
@@ -13,10 +35,176 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
     overflow-x: hidden;
+    transition: background-color 0.3s ease, color 0.3s ease;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1. DARK THEME — الوضع الليلي الهندسي الاحترافي (Obsidian & Emerald Glow)
+   ═══════════════════════════════════════════════════════════════════════ */
+html[data-theme="dark"] .bg-slate-50 {
+  background-color: #070e1b !important;
+}
+html[data-theme="dark"] .bg-slate-50\/40,
+html[data-theme="dark"] .bg-slate-50\/50,
+html[data-theme="dark"] .bg-slate-50\/70 {
+  background-color: rgba(15, 23, 42, 0.72) !important;
+}
+html[data-theme="dark"] .bg-slate-100 {
+  background-color: #152238 !important;
+}
+html[data-theme="dark"] .bg-white {
+  background-color: #0f192d !important;
+}
+html[data-theme="dark"] .bg-white\/80 {
+  background-color: rgba(15, 25, 45, 0.88) !important;
+}
+html[data-theme="dark"] .text-slate-900,
+html[data-theme="dark"] .text-slate-950 {
+  color: #f1f5f9 !important;
+}
+html[data-theme="dark"] .text-slate-800 {
+  color: #e2e8f0 !important;
+}
+html[data-theme="dark"] .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+html[data-theme="dark"] .text-slate-600 {
+  color: #94a3b8 !important;
+}
+html[data-theme="dark"] .text-slate-500 {
+  color: #7c8ea6 !important;
+}
+html[data-theme="dark"] .border-slate-100 {
+  border-color: #1a2942 !important;
+}
+html[data-theme="dark"] .border-slate-200,
+html[data-theme="dark"] .border-slate-300 {
+  border-color: #243654 !important;
+}
+html[data-theme="dark"] .divide-slate-100 > :not(:last-child) {
+  border-color: #1d2d47 !important;
+}
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #0a1222 !important;
+  color: #f1f5f9 !important;
+  border-color: #2b3f61 !important;
+}
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #64748b !important;
+}
+/* Tinted surfaces in Dark Mode */
+html[data-theme="dark"] .bg-emerald-50,
+html[data-theme="dark"] .bg-emerald-50\/40,
+html[data-theme="dark"] .bg-emerald-50\/50,
+html[data-theme="dark"] .bg-emerald-50\/60,
+html[data-theme="dark"] .bg-emerald-100 {
+  background-color: rgba(6, 78, 59, 0.35) !important;
+}
+html[data-theme="dark"] .text-emerald-700,
+html[data-theme="dark"] .text-emerald-800,
+html[data-theme="dark"] .text-emerald-900,
+html[data-theme="dark"] .text-emerald-950 {
+  color: #6ee7b7 !important;
+}
+html[data-theme="dark"] .border-emerald-200,
+html[data-theme="dark"] .border-emerald-300 {
+  border-color: rgba(16, 185, 129, 0.35) !important;
+}
+html[data-theme="dark"] .bg-amber-50,
+html[data-theme="dark"] .bg-amber-50\/40,
+html[data-theme="dark"] .bg-amber-50\/80,
+html[data-theme="dark"] .bg-amber-100,
+html[data-theme="dark"] .bg-amber-200 {
+  background-color: rgba(120, 53, 15, 0.38) !important;
+}
+html[data-theme="dark"] .text-amber-700,
+html[data-theme="dark"] .text-amber-800,
+html[data-theme="dark"] .text-amber-900,
+html[data-theme="dark"] .text-amber-950 {
+  color: #fcd34d !important;
+}
+html[data-theme="dark"] .border-amber-200,
+html[data-theme="dark"] .border-amber-300 {
+  border-color: rgba(245, 158, 11, 0.38) !important;
+}
+html[data-theme="dark"] .bg-rose-50,
+html[data-theme="dark"] .bg-red-50,
+html[data-theme="dark"] .bg-rose-100 {
+  background-color: rgba(136, 19, 55, 0.35) !important;
+}
+html[data-theme="dark"] .text-rose-700,
+html[data-theme="dark"] .text-rose-800,
+html[data-theme="dark"] .text-rose-900,
+html[data-theme="dark"] .text-red-700,
+html[data-theme="dark"] .text-red-800 {
+  color: #fda4af !important;
+}
+html[data-theme="dark"] .bg-purple-50,
+html[data-theme="dark"] .bg-blue-50 {
+  background-color: rgba(49, 46, 129, 0.35) !important;
+}
+html[data-theme="dark"] .text-purple-800,
+html[data-theme="dark"] .text-blue-800 {
+  color: #c4b5fd !important;
+}
+/* Keep amber CTA button text dark for readability */
+html[data-theme="dark"] .bg-amber-500,
+html[data-theme="dark"] .bg-amber-400 {
+  color: #090d16 !important;
+}
+/* Keep QR background crisp white so scanners read it effortlessly */
+html[data-theme="dark"] svg[role="img"],
+html[data-theme="dark"] .qr-surface {
+  background-color: #ffffff;
+  padding: 6px;
+  border-radius: 10px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2. CREATIVE THEME — الوضع الإبداعي المستقبلي (Aurora Indigo × Royal Teal Glass)
+   ═══════════════════════════════════════════════════════════════════════ */
+html[data-theme="creative"] body,
+html[data-theme="creative"] .bg-slate-50 {
+  background-color: #f4f1ff !important;
+  background-image:
+    radial-gradient(at 12% 8%, rgba(16, 185, 129, 0.14) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(99, 102, 241, 0.16) 0px, transparent 50%),
+    radial-gradient(at 50% 92%, rgba(245, 158, 11, 0.12) 0px, transparent 52%) !important;
+  background-attachment: fixed;
+}
+html[data-theme="creative"] .bg-\[\#0B1F3A\] {
+  background: linear-gradient(135deg, #17103a 0%, #0d2b45 52%, #064e3b 100%) !important;
+}
+html[data-theme="creative"] .bg-\[\#071529\] {
+  background: linear-gradient(90deg, #110a2e 0%, #081e33 100%) !important;
+}
+html[data-theme="creative"] .bg-white {
+  background-color: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(12px);
+  border-color: rgba(124, 58, 237, 0.18) !important;
+  box-shadow: 0 10px 30px -12px rgba(79, 70, 229, 0.14) !important;
+}
+html[data-theme="creative"] .bg-emerald-700,
+html[data-theme="creative"] .bg-emerald-600 {
+  background: linear-gradient(135deg, #0d9488 0%, #4f46e5 100%) !important;
+  border-color: rgba(167, 139, 250, 0.5) !important;
+}
+html[data-theme="creative"] .hover\:bg-emerald-800:hover,
+html[data-theme="creative"] .hover\:bg-emerald-500:hover {
+  filter: brightness(1.08);
+}
+html[data-theme="creative"] .border-slate-200 {
+  border-color: rgba(139, 92, 246, 0.2) !important;
+}
+html[data-theme="creative"] .text-emerald-700 {
+  color: #4338ca !important;
 }
 
 /* Custom subtle institutional grid pattern */
@@ -33,10 +221,10 @@
   height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: var(--theme-scroll-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #94a3b8;
+  background: var(--theme-scroll-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -51,8 +239,12 @@
   .print-only {
     display: block !important;
   }
-  body {
+  html,
+  body,
+  .bg-white,
+  .bg-slate-50 {
     background: #ffffff !important;
+    background-image: none !important;
     color: #000000 !important;
   }
 }
