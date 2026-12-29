@@ -17,17 +17,27 @@ import {
   MessageSquarePlus,
   Search,
   X,
+  Map as MapIcon,
+  Sparkles,
+  Calculator,
+  Award,
+  CreditCard,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { PortalSection, SearchResultItem } from '../../types';
 import { FamilyDigitalID } from './FamilyDigitalID';
 import { DiscountsDirectory } from './DiscountsDirectory';
+import { BeheiraInteractiveMap } from './BeheiraInteractiveMap';
 import { CommitteesAndMedia } from './CommitteesAndMedia';
 import { EducationPlatform } from './EducationPlatform';
 import { DigitalLibrary } from './DigitalLibrary';
 import { JobsPortal, TendersPortal } from './JobsAndTenders';
-import { SocialAndVolunteering } from './SocialAndVolunteering';
+import { CareerSkillMatcher } from './CareerSkillMatcher';
 import { SalaryGuide } from './SalaryGuide';
+import { SyndicateCalculator } from './SyndicateCalculator';
+import { CertificatesCenter } from './CertificatesCenter';
+import { OnlinePaymentsCenter } from './OnlinePaymentsCenter';
+import { SocialAndVolunteering } from './SocialAndVolunteering';
 import { InquiriesAndComplaints } from './InquiriesAndComplaints';
 
 export const WebPortal: React.FC = () => {
@@ -79,11 +89,16 @@ export const WebPortal: React.FC = () => {
     { id: 'home', label: 'الرئيسية', icon: <Home className="w-4 h-4" /> },
     { id: 'family', label: 'الهوية والأسرة (QR)', icon: <QrCode className="w-4 h-4" /> },
     { id: 'discounts', label: 'العروض والخصومات', icon: <Percent className="w-4 h-4" /> },
+    { id: 'map', label: 'خريطة البحيرة GIS', icon: <MapIcon className="w-4 h-4" /> },
     { id: 'committees', label: 'الأخبار واللجان', icon: <Users className="w-4 h-4" /> },
     { id: 'education', label: 'التعليم والمعلم الذكي', icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'library', label: 'المكتبة الرقمية', icon: <Library className="w-4 h-4" /> },
     { id: 'jobs', label: 'الوظائف والتدريب', icon: <Briefcase className="w-4 h-4" /> },
+    { id: 'career_ai', label: 'مطابق الوظائف AI', icon: <Sparkles className="w-4 h-4" /> },
     { id: 'salaries', label: 'دليل الرواتب', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'calculator', label: 'حاسبة النقابة', icon: <Calculator className="w-4 h-4" /> },
+    { id: 'certificates', label: 'الشهادات QR', icon: <Award className="w-4 h-4" /> },
+    { id: 'payments', label: 'المدفوعات أونلاين', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'tenders', label: 'المناقصات B2B', icon: <Hammer className="w-4 h-4" /> },
     { id: 'social', label: 'الرحلات والتطوع', icon: <Plane className="w-4 h-4" /> },
     { id: 'inquiries', label: 'الشكاوى والمقترحات', icon: <MessageSquarePlus className="w-4 h-4" /> },
@@ -336,6 +351,36 @@ export const WebPortal: React.FC = () => {
                   desc: 'إرسال الاستفسارات والشكاوى والمقترحات ومتابعة رد النقابة.',
                   icon: <MessageSquarePlus className="w-5 h-5 text-amber-600" />,
                 },
+                {
+                  id: 'map' as PortalSection,
+                  title: '11. خريطة البحيرة التفاعلية (GIS)',
+                  desc: 'استعراض مواقع المستشفيات والمتعاقدين على خريطة 16 مركزاً وفتح Google Maps.',
+                  icon: <MapIcon className="w-5 h-5 text-emerald-700" />,
+                },
+                {
+                  id: 'career_ai' as PortalSection,
+                  title: '12. مطابق الوظائف والمهارات AI',
+                  desc: 'تحليل مسارك المهني وتقدير راتبك وترشيح الوظائف والدورات بالذكاء الاصطناعي.',
+                  icon: <Sparkles className="w-5 h-5 text-indigo-700" />,
+                },
+                {
+                  id: 'calculator' as PortalSection,
+                  title: '13. حاسبة خدمات النقابة الذكية',
+                  desc: 'حساب الاشتراك السنوي، الرعاية الصحية للأسرة، المعاش، وصافي التوفير.',
+                  icon: <Calculator className="w-5 h-5 text-amber-600" />,
+                },
+                {
+                  id: 'certificates' as PortalSection,
+                  title: '14. الشهادات الرقمية الموثقة (QR)',
+                  desc: 'إصدار شهادات حضور موقعة رقمياً بـ HMAC-SHA256 قابلة للتحقق الفوري.',
+                  icon: <Award className="w-5 h-5 text-emerald-700" />,
+                },
+                {
+                  id: 'payments' as PortalSection,
+                  title: '15. بوابة الدفع الإلكتروني',
+                  desc: 'سداد الاشتراك والرعاية والدورات عبر Fawry و Paymob و InstaPay بإيصال فوري.',
+                  icon: <CreditCard className="w-5 h-5 text-[#0B1F3A]" />,
+                },
               ].map((card) => (
                 <button
                   key={card.id}
@@ -362,11 +407,16 @@ export const WebPortal: React.FC = () => {
 
       {portalSection === 'family' && <FamilyDigitalID />}
       {portalSection === 'discounts' && <DiscountsDirectory />}
+      {portalSection === 'map' && <BeheiraInteractiveMap />}
       {portalSection === 'committees' && <CommitteesAndMedia />}
       {portalSection === 'education' && <EducationPlatform />}
       {portalSection === 'library' && <DigitalLibrary />}
       {portalSection === 'jobs' && <JobsPortal />}
+      {portalSection === 'career_ai' && <CareerSkillMatcher />}
       {portalSection === 'salaries' && <SalaryGuide />}
+      {portalSection === 'calculator' && <SyndicateCalculator />}
+      {portalSection === 'certificates' && <CertificatesCenter />}
+      {portalSection === 'payments' && <OnlinePaymentsCenter />}
       {portalSection === 'tenders' && <TendersPortal />}
       {portalSection === 'social' && <SocialAndVolunteering />}
       {portalSection === 'inquiries' && <InquiriesAndComplaints />}

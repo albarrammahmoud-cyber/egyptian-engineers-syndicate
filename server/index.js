@@ -101,6 +101,7 @@ function serializeUser(u) {
     committeeId: u.committee_id || undefined,
     engineerId: u.engineer_id || undefined,
     vendorId: u.vendor_id || undefined,
+    isVerifiedIdentity: Boolean(u.is_verified_identity),
   };
 }
 
@@ -302,6 +303,20 @@ app.get('/api/qr/verify/:code', async (req, res, next) => {
         status: fam.status,
         syndicateNumberMasked: maskTail(fam.syndicate_number, 3),
         governorate: fam.governorate,
+      });
+    }
+    const cert = await queryOne('SELECT * FROM certificates WHERE qr_code = ?', [code]);
+    if (cert) {
+      return res.json({
+        valid: true,
+        signatureVerified: signatureValid,
+        holderType: 'شهادة حضور رقمية معتمدة',
+        holderName: cert.engineer_name,
+        syndicateNumberMasked: maskTail(cert.syndicate_number, 3),
+        title: cert.title,
+        issuer: cert.issuer,
+        hours: cert.hours,
+        issuedAt: cert.issued_at,
       });
     }
     res.status(404).json({ valid: false, error: 'رمز البطاقة غير مسجل بالمنظومة' });
@@ -1591,6 +1606,364 @@ app.post('/api/admin/restore', requireRole('admin'), async (req, res, next) => {
       details: `استعادة نسخة احتياطية بنجاح (${restoredRows} سجلاً)`,
     });
     res.json({ ok: true, restoredRows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 12. الشهادات الرقمية الموثقة بـ QR ─────────────────────────────────────
+app.get('/api/certificates', async (req, res, next) => {
+  try {
+    const uid = req.auth?.sub || 'usr-eng-1';
+    const isAdmin = req.auth?.role === 'admin';
+    const rows = isAdmin
+      ? await queryAll('SELECT * FROM certificates ORDER BY issued_at DESC')
+      : await queryAll('SELECT * FROM certificates WHERE user_id = ? ORDER BY issued_at DESC', [uid]);
+    res.json(
+      rows.map((c) => ({
+        id: c.id,
+        userId: c.user_id,
+        engineerName: c.engineer_name,
+        syndicateNumber: c.syndicate_number,
+        title: c.title,
+        category: c.category,
+        issuer: c.issuer,
+        hours: Number(c.hours || 6),
+        qrCode: c.qr_code,
+        qrSignature: signQr(c.qr_code),
+        issuedAt: c.issued_at,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/certificates/issue', requireAuth, async (req, res, next) => {
+  try {
+    const title = v.str(req.body?.title, 'عنوان الدورة أو الفعالية', { min: 3, max: 200 });
+    const category = v.str(req.body?.category || 'تطوير مهني', 'التصنيف', { min: 2, max: 80 });
+    const issuer = v.str(req.body?.issuer || 'نقابة المهندسين بالبحيرة', 'الجهة المانحة', { min: 3, max: 160 });
+    const hours = Math.min(200, Math.max(1, Number(req.body?.hours || 8)));
+
+    const eng = req.auth.engineerId
+      ? await queryOne('SELECT name, syndicate_number FROM engineers WHERE id = ?', [req.auth.engineerId])
+      : await queryOne('SELECT name, syndicate_number FROM engineers LIMIT 1');
+    const u = await queryOne('SELECT name, syndicate_number FROM users WHERE id = ?', [req.auth.sub]);
+
+    const engineerName = eng?.name || u?.name || 'مهندس نقابي';
+    const syndicateNumber = eng?.syndicate_number || u?.syndicate_number || '482910';
+    const id = newId('cert');
+    const qrCode = `CERT-BEH-${new Date().getFullYear()}-${syndicateNumber}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const issuedAt = today();
+
+    await execute(
+      `INSERT INTO certificates (id, user_id, engineer_name, syndicate_number, title, category, issuer, hours, qr_code, issued_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.auth.sub, engineerName, syndicateNumber, title, category, issuer, hours, qrCode, issuedAt]
+    );
+    await writeAudit(req, {
+      action: 'CERTIFICATE_ISSUED',
+      entity: 'certificate',
+      entityId: id,
+      details: `إصدار شهادة رقمية موثقة (${qrCode}) لـ ${title}`,
+    });
+
+    res.status(201).json({
+      id,
+      userId: req.auth.sub,
+      engineerName,
+      syndicateNumber,
+      title,
+      category,
+      issuer,
+      hours,
+      qrCode,
+      qrSignature: signQr(qrCode),
+      issuedAt,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 13. بوابة الدفع الإلكتروني (Fawry / Paymob / InstaPay) ─────────────────
+app.get('/api/payments', requireAuth, async (req, res, next) => {
+  try {
+    const isAdmin = req.auth.role === 'admin';
+    const rows = isAdmin
+      ? await queryAll('SELECT * FROM payments ORDER BY created_at DESC LIMIT 100')
+      : await queryAll('SELECT * FROM payments WHERE user_id = ? ORDER BY created_at DESC', [req.auth.sub]);
+    res.json(
+      rows.map((p) => ({
+        id: p.id,
+        userId: p.user_id,
+        engineerName: p.engineer_name,
+        serviceType: p.service_type,
+        title: p.title,
+        amountEgp: Number(p.amount_egp),
+        provider: p.provider,
+        referenceCode: p.reference_code,
+        status: p.status,
+        createdAt: p.created_at,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/payments/checkout', requireAuth, async (req, res, next) => {
+  try {
+    const serviceType = v.str(req.body?.serviceType || 'membership', 'نوع الخدمة', { min: 2, max: 50 });
+    const title = v.str(req.body?.title, 'اسم الخدمة', { min: 3, max: 180 });
+    const amountEgp = Math.max(10, Math.min(100000, Math.round(Number(req.body?.amountEgp || 0))));
+    const provider = v.oneOf(req.body?.provider, ['fawry', 'paymob', 'instapay'], 'بوابة الدفع');
+
+    const u = await queryOne('SELECT name FROM users WHERE id = ?', [req.auth.sub]);
+    const engineerName = u?.name || 'مهندس نقابي';
+    const id = newId('pay');
+    const prefix = provider === 'fawry' ? 'FWR' : provider === 'paymob' ? 'PMB' : 'IPA';
+    const referenceCode = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const createdAt = nowIso();
+
+    await execute(
+      `INSERT INTO payments (id, user_id, engineer_name, service_type, title, amount_egp, provider, reference_code, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'paid', ?)`,
+      [id, req.auth.sub, engineerName, serviceType, title, amountEgp, provider, referenceCode, createdAt]
+    );
+    await writeAudit(req, {
+      action: 'PAYMENT_COMPLETED',
+      entity: 'payment',
+      entityId: id,
+      details: `سداد إلكتروني (${provider.toUpperCase()}) بقيمة ${amountEgp} ج.م — ${title} (مرجع ${referenceCode})`,
+    });
+
+    res.status(201).json({
+      id,
+      userId: req.auth.sub,
+      engineerName,
+      serviceType,
+      title,
+      amountEgp,
+      provider,
+      referenceCode,
+      status: 'paid',
+      createdAt,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 14. التحقق من الهوية عبر SMS / WhatsApp OTP ────────────────────────────
+const otpLimiter = rateLimit({ windowMs: 60_000, max: 10 });
+
+app.post('/api/auth/otp/request', otpLimiter, requireAuth, async (req, res, next) => {
+  try {
+    const phone = v.phone(req.body?.phone, 'رقم الهاتف');
+    const channel = v.oneOf(req.body?.channel || 'whatsapp', ['sms', 'whatsapp'], 'قناة الإرسال');
+    const syndicateNumber = v.str(req.body?.syndicateNumber, 'رقم القيد النقابي', { min: 4, max: 20 });
+    const nationalId = v.str(req.body?.nationalId, 'الرقم القومي', { min: 14, max: 14 });
+    if (!/^\d{14}$/.test(nationalId)) {
+      throw new ValidationError('الرقم القومي يجب أن يتكون من 14 رقماً');
+    }
+
+    const id = newId('otp');
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+
+    await execute(
+      `INSERT INTO otp_verifications (id, user_id, phone, channel, syndicate_number, national_id, code, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, req.auth.sub, phone, channel, syndicateNumber, nationalId, code, expiresAt, nowIso()]
+    );
+    await writeAudit(req, {
+      action: 'OTP_REQUESTED',
+      entity: 'user',
+      entityId: req.auth.sub,
+      details: `طلب رمز تحقق ${channel.toUpperCase()} للهاتف ${maskTail(phone, 4)}`,
+    });
+
+    res.json({
+      ok: true,
+      otpId: id,
+      channel,
+      maskedPhone: maskTail(phone, 4),
+      expiresAt,
+      demoCode: code,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/auth/otp/verify', otpLimiter, requireAuth, async (req, res, next) => {
+  try {
+    const otpId = v.str(req.body?.otpId, 'معرف الطلب', { min: 3, max: 80 });
+    const code = v.str(req.body?.code, 'رمز التحقق', { min: 6, max: 6 });
+
+    const row = await queryOne('SELECT * FROM otp_verifications WHERE id = ? AND user_id = ?', [otpId, req.auth.sub]);
+    if (!row) throw new ValidationError('طلب التحقق غير موجود');
+    if (row.verified_at) throw new ValidationError('تم استخدام هذا الرمز مسبقاً');
+    if (new Date(row.expires_at).getTime() < Date.now()) throw new ValidationError('انتهت صلاحية رمز التحقق، اطلب رمزاً جديداً');
+    if (row.code !== code) throw new ValidationError('رمز التحقق غير صحيح');
+
+    await execute('UPDATE otp_verifications SET verified_at = ? WHERE id = ?', [nowIso(), otpId]);
+    await execute('UPDATE users SET is_verified_identity = 1 WHERE id = ?', [req.auth.sub]);
+    await writeAudit(req, {
+      action: 'IDENTITY_VERIFIED_OTP',
+      entity: 'user',
+      entityId: req.auth.sub,
+      details: `توثيق هوية العضو بنجاح عبر ${row.channel.toUpperCase()} (قيد ${maskTail(row.syndicate_number, 3)})`,
+    });
+
+    const u = await queryOne('SELECT * FROM users WHERE id = ?', [req.auth.sub]);
+    res.json({ ok: true, user: serializeUser(u) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 15. مطابق الوظائف والمهارات بالذكاء الاصطناعي (AI Career Matcher) ───────
+app.post('/api/ai/career-match', async (req, res, next) => {
+  try {
+    const division = v.str(req.body?.division || 'الهندسة المدنية', 'التخصص الهندسي', { min: 2, max: 80 });
+    const experienceYears = Math.max(0, Math.min(45, Number(req.body?.experienceYears ?? 4)));
+    const governorate = v.str(req.body?.governorate || 'البحيرة', 'المحافظة', { min: 2, max: 60 });
+    const skills = Array.isArray(req.body?.skills) ? req.body.skills.map(String).slice(0, 12) : [];
+
+    const expBand =
+      experienceYears <= 2 ? '0-2' : experienceYears <= 5 ? '3-5' : experienceYears <= 10 ? '6-10' : '10+';
+
+    let samples = await queryAll(
+      'SELECT monthly_salary FROM salary_samples WHERE division = ? AND experience_band = ? AND governorate = ?',
+      [division, expBand, governorate]
+    );
+    if (samples.length < 3) {
+      samples = await queryAll(
+        'SELECT monthly_salary FROM salary_samples WHERE division = ? AND experience_band = ?',
+        [division, expBand]
+      );
+    }
+    if (samples.length === 0) {
+      samples = await queryAll('SELECT monthly_salary FROM salary_samples LIMIT 60');
+    }
+
+    const nums = samples.map((s) => Number(s.monthly_salary)).sort((a, b) => a - b);
+    const mean = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : 12000;
+    const median = nums.length ? nums[Math.floor(nums.length / 2)] : 11500;
+    const p25 = nums.length ? nums[Math.floor(nums.length * 0.25)] : 9000;
+    const p75 = nums.length ? nums[Math.floor(nums.length * 0.75)] : 15500;
+
+    const jobRows = await queryAll("SELECT id, title, category, governorate, data FROM content_items WHERE type = 'job' AND status = 'published'");
+    const matchedJobs = jobRows
+      .map((j) => {
+        const d = JSON.parse(j.data || '{}');
+        const hay = `${j.title} ${j.category || ''} ${d.company || ''} ${d.requirements || ''} ${d.description || ''}`.toLowerCase();
+        let score = 58;
+        if (hay.includes(division.replace('الهندسة ', '').toLowerCase()) || hay.includes(division.toLowerCase())) score += 24;
+        if (j.governorate === governorate) score += 8;
+        for (const sk of skills) {
+          if (sk.trim() && hay.includes(sk.trim().toLowerCase())) score += 4;
+        }
+        return {
+          id: j.id,
+          title: j.title,
+          company: d.company || 'جهة هندسية',
+          governorate: j.governorate || 'البحيرة',
+          salaryRange: d.salaryRange || `${p25.toLocaleString()} - ${p75.toLocaleString()} ج.م`,
+          matchScore: Math.min(98, score),
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, 5);
+
+    const eduRows = await queryAll("SELECT id, title, category, data FROM content_items WHERE type = 'education' AND status = 'published' LIMIT 8");
+    const recommendedCourses = eduRows.slice(0, 4).map((e) => {
+      const d = JSON.parse(e.data || '{}');
+      return {
+        id: e.id,
+        title: e.title,
+        category: e.category || 'تطوير مهني',
+        instructor: d.instructor || 'خبراء نقابة المهندسين',
+      };
+    });
+
+    const aiSummary = await runResponsibleAI({
+      mode: 'member',
+      prompt: `قدّم توصية مهنية مختصرة في 3 نقاط لمهندس تخصص ${division} بخبرة ${experienceYears} سنوات في ${governorate} ومهارات (${skills.join('، ') || 'عامة'}) بناءً على وسيط راتب ${median} جنيه مصري.`,
+      governorate,
+      center: 'دمنهور',
+    }).catch(() => ({
+      reply: `بناءً على ${nums.length} عينة في دليل الرواتب، يتراوح الدخل المتوقع لتخصص ${division} (${expBand} سنوات) بين ${p25.toLocaleString()} و ${p75.toLocaleString()} ج.م شهرياً. يُنصح بالتركيز على شهادات إدارة المشروعات و BIM والتحول الرقمي لرفع الدخل للربع الأعلى (P75).`,
+      source: 'local_smart',
+    }));
+
+    res.json({
+      division,
+      experienceBand: expBand,
+      governorate,
+      sampleSize: nums.length,
+      salary: { mean, median, p25, p75 },
+      matchedJobs,
+      recommendedCourses,
+      aiAdvice: aiSummary.reply,
+      aiSource: aiSummary.source,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── 16. تحليلات الفجوة الخدمية الجغرافية بلوحة الحوكمة ─────────────────────
+app.get('/api/admin/coverage-gaps', async (req, res, next) => {
+  try {
+    const gov = String(req.query.governorate || 'البحيرة');
+    const centers = [
+      'دمنهور', 'كفر الدوار', 'إيتاي البارود', 'كوم حمادة', 'رشيد',
+      'أبو حمص', 'المحمودية', 'الدلنجات', 'أبو المطامير', 'حوش عيسى',
+      'شبراخيت', 'الرحمانية', 'بدر', 'وادي النطرون', 'إدكو', 'النوبارية الجديدة',
+    ];
+    const coreCategories = ['مستشفيات', 'مراكز أشعة', 'معامل تحاليل', 'صيدليات', 'عيادات ومراكز متخصصة', 'تعليم وتدريب'];
+
+    const rows = await queryAll(
+      `SELECT v.id, v.name, v.category, v.status, v.submission_type, b.center
+       FROM vendors v JOIN vendor_branches b ON b.vendor_id = v.id
+       WHERE b.governorate = ?`,
+      [gov]
+    );
+
+    const matrix = centers.map((center) => {
+      const centerRows = rows.filter((r) => r.center === center);
+      const categories = coreCategories.map((cat) => {
+        const liveCount = centerRows.filter((r) => r.category === cat && r.status === 'live').length;
+        const prospectCount = centerRows.filter((r) => r.category === cat && r.submission_type === 'interest_only').length;
+        const gapLevel = liveCount === 0 && prospectCount > 0
+          ? 'ready_to_negotiate'
+          : liveCount === 0
+          ? 'critical_gap'
+          : 'covered';
+        return { category: cat, liveCount, prospectCount, gapLevel };
+      });
+      const liveTotal = centerRows.filter((r) => r.status === 'live').length;
+      const prospectTotal = centerRows.filter((r) => r.submission_type === 'interest_only').length;
+      const criticalGaps = categories.filter((c) => c.gapLevel === 'critical_gap').length;
+      const readyOpportunities = categories.filter((c) => c.gapLevel === 'ready_to_negotiate').length;
+      return { center, liveTotal, prospectTotal, criticalGaps, readyOpportunities, categories };
+    });
+
+    res.json({
+      governorate: gov,
+      coreCategories,
+      summary: {
+        totalCenters: centers.length,
+        totalLiveBranches: rows.filter((r) => r.status === 'live').length,
+        totalProspectOpportunities: rows.filter((r) => r.submission_type === 'interest_only').length,
+        centersNeedingAttention: matrix.filter((m) => m.liveTotal === 0).length,
+      },
+      matrix,
+    });
   } catch (err) {
     next(err);
   }

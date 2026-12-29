@@ -1,4 +1,4 @@
-const CACHE_NAME = 'engineers-syndicate-pwa-v12';
+const CACHE_NAME = 'engineers-syndicate-pwa-v13';
 const APP_SHELL = [
   '/app/?mode=mobile&pwa=1',
   '/icon-192.png',
@@ -52,4 +52,25 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => caches.match('/'));
     })
   );
+});
+
+// Web Push Notifications Support
+self.addEventListener('push', (event) => {
+  const payload = event.data ? event.data.json() : {};
+  const title = payload.title || 'نقابة المهندسين بالبحيرة';
+  const options = {
+    body: payload.body || 'لديك إشعار جديد من المنصة الرقمية للنقابة',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    dir: 'rtl',
+    lang: 'ar',
+    data: { url: payload.url || '/app/?mode=mobile&pwa=1' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/app/?mode=mobile&pwa=1';
+  event.waitUntil(self.clients.openWindow(targetUrl));
 });

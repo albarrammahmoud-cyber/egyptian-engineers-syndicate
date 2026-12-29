@@ -24,6 +24,7 @@ import { getAuthHeaders, useSyndicate } from '../../context/SyndicateContext';
 import { AdminContentItem, AdminRole } from '../../types';
 import { PdfReports } from './PdfReports';
 import { VendorMatrixInquiry } from './VendorMatrixInquiry';
+import { CoverageGapAnalytics } from './CoverageGapAnalytics';
 
 interface LookupResult {
   id: string;
@@ -35,7 +36,7 @@ interface LookupResult {
   terms: string;
 }
 
-type AdminTab = 'lookup' | 'vendor_matrix' | 'cms' | 'contracts' | 'reports' | 'governance' | 'pdf';
+type AdminTab = 'lookup' | 'vendor_matrix' | 'coverage_gaps' | 'cms' | 'contracts' | 'reports' | 'governance' | 'pdf';
 
 export const AdminDashboard: React.FC = () => {
   const {
@@ -471,6 +472,7 @@ export const AdminDashboard: React.FC = () => {
         {[
           { id: 'lookup' as AdminTab, label: 'الاستعلام الفوري', icon: <Search className="w-4 h-4" /> },
           { id: 'vendor_matrix' as AdminTab, label: `عروض الموردين ومصفوفة الخدمات (${prospectiveVendors.length})`, icon: <LayoutGrid className="w-4 h-4" /> },
+          { id: 'coverage_gaps' as AdminTab, label: 'خريطة الفجوة الخدمية (GIS)', icon: <Sparkles className="w-4 h-4" /> },
           { id: 'cms' as AdminTab, label: `إدارة المحتوى والاعتماد (${pendingContent.length})`, icon: <Newspaper className="w-4 h-4" /> },
           { id: 'contracts' as AdminTab, label: `عقود الموردين (${pendingVendors.length})`, icon: <FileCheck className="w-4 h-4" /> },
           { id: 'reports' as AdminTab, label: `الشكاوى والبلاغات (${tickets.length + reports.length})`, icon: <AlertTriangle className="w-4 h-4" /> },
@@ -552,6 +554,11 @@ export const AdminDashboard: React.FC = () => {
 
       {/* TAB 1.5: Prospective Vendors Bank & Service Matrix Inquiry */}
       {activeAdminTab === 'vendor_matrix' && <VendorMatrixInquiry />}
+
+      {/* TAB 1.6: Predictive Geographic Coverage Gaps Analytics */}
+      {activeAdminTab === 'coverage_gaps' && (
+        <CoverageGapAnalytics onOpenVendorMatrix={() => setActiveAdminTab('vendor_matrix')} />
+      )}
 
       {/* TAB 2: Central Content Management, AI Dedup Check, Approval Workflow & Expiry */}
       {activeAdminTab === 'cms' && (

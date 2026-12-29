@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { KinshipRelation } from '../../types';
+import { OtpVerificationCard } from '../profile/OtpVerificationCard';
 import { EditProfileModal } from '../profile/EditProfileModal';
 
 export const FamilyDigitalID: React.FC = () => {
@@ -249,6 +250,9 @@ export const FamilyDigitalID: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* SMS / WhatsApp OTP Identity Verification */}
+      <OtpVerificationCard />
 
       {showEditModal && (
         <EditProfileModal

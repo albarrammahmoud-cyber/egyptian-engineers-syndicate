@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, X, Send, Bot, User, Cpu, ShieldCheck } from 'lucide-react';
+import { Sparkles, X, Send, Bot, User, Cpu, ShieldCheck, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 
 interface ChatMessage {
@@ -15,6 +15,71 @@ export const AIAssistantWidget: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const speakArabic = (text: string) => {
+    try {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, '').slice(0, 400));
+      utter.lang = 'ar-EG';
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore TTS errors
+    }
+  };
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const SR =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SR) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `v-${Date.now()}`,
+          role: 'assistant',
+          text: 'المتصفح الحالي لا يدعم الإدخال الصوتي المباشر؛ جرّب Google Chrome أو Microsoft Edge للاستخدام الصوتي العربي.',
+          source: 'local_smart',
+        },
+      ]);
+      return;
+    }
+    const rec = new SR() as {
+      lang: string;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+    rec.lang = 'ar-EG';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      if (transcript.trim()) {
+        setInput(transcript);
+        sendPrompt(transcript);
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -75,6 +140,7 @@ export const AIAssistantWidget: React.FC = () => {
             piiRedactedCount: data.piiRedactedCount,
           },
         ]);
+        if (autoSpeak && data.reply) speakArabic(data.reply);
       } else {
         throw new Error('AI request failed');
       }
@@ -198,18 +264,48 @@ export const AIAssistantWidget: React.FC = () => {
             ))}
           </div>
 
-          {/* Input */}
+          {/* Input + Arabic Voice Controls */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               sendPrompt(input);
             }}
-            className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
+            className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-1.5 shrink-0"
           >
+            <button
+              type="button"
+              onClick={toggleVoiceInput}
+              title={listening ? 'إيقاف الاستماع الصوتي' : 'تحدث بالعربية (مساعد صوتي)'}
+              aria-label="إدخال صوتي عربي"
+              className={`p-2.5 rounded-xl cursor-pointer transition ${
+                listening
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800'
+              }`}
+            >
+              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !autoSpeak;
+                setAutoSpeak(next);
+                if (!next && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+              }}
+              title={autoSpeak ? 'إيقاف القراءة الصوتية للردود' : 'تفعيل القراءة الصوتية للردود'}
+              aria-label="قراءة صوتية للردود"
+              className={`p-2.5 rounded-xl cursor-pointer transition ${
+                autoSpeak
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-500'
+              }`}
+            >
+              {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اسأل المساعد الذكي..."
+              placeholder={listening ? 'جارٍ الاستماع لصوتك بالعربية...' : 'اسأل بالكتابة أو بالصوت...'}
               aria-label="إدخال سؤال للمساعد الذكي"
               className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />

@@ -237,6 +237,48 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TEXT NOT NULL
 );
 
+-- ── 10. الشهادات الرقمية الموثقة بـ QR ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS certificates (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  engineer_name TEXT NOT NULL,
+  syndicate_number TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  issuer TEXT NOT NULL,
+  hours INTEGER NOT NULL DEFAULT 6,
+  qr_code TEXT NOT NULL UNIQUE,
+  issued_at TEXT NOT NULL
+);
+
+-- ── 11. المدفوعات الإلكترونية (Fawry / Paymob / InstaPay) ───────────────
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  engineer_name TEXT NOT NULL,
+  service_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  amount_egp INTEGER NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('fawry', 'paymob', 'instapay')),
+  reference_code TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'paid',
+  created_at TEXT NOT NULL
+);
+
+-- ── 12. التحقق من الهوية عبر SMS / WhatsApp OTP ─────────────────────────
+CREATE TABLE IF NOT EXISTS otp_verifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('sms', 'whatsapp')),
+  syndicate_number TEXT NOT NULL,
+  national_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  verified_at TEXT,
+  created_at TEXT NOT NULL
+);
+
 -- ── الفهارس ───────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_branches_gov_center ON vendor_branches(governorate, center);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status);
@@ -247,3 +289,6 @@ CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets(user_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_status ON tickets(status);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_certificates_user ON certificates(user_id);
+CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_otp_user ON otp_verifications(user_id);

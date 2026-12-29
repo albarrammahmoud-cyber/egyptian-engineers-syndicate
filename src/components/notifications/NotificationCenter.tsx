@@ -41,6 +41,34 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   notifications, onMarkRead, onMarkAllRead, onDismiss, onClose,
 }) => {
   const unread = notifications.filter((n) => !n.read).length;
+  const [pushState, setPushState] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
+  );
+
+  const enableDevicePush = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    const perm = await window.Notification.requestPermission();
+    setPushState(perm);
+    if (perm === 'granted') {
+      sendTestDeviceNotification();
+    }
+  };
+
+  const sendTestDeviceNotification = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window) || window.Notification.permission !== 'granted') return;
+    const title = 'نقابة المهندسين بالبحيرة — إشعار فوري ✓';
+    const body = 'تم تفعيل تنبيهات الهاتف (Web Push) بنجاح؛ ستصلك أخبار الخصومات والشكاوى فور صدورها.';
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      if (reg?.showNotification) {
+        await reg.showNotification(title, { body, icon: '/icon-192.png', dir: 'rtl', lang: 'ar' });
+        return;
+      }
+    } catch {
+      // fallback to window Notification
+    }
+    new window.Notification(title, { body, icon: '/icon-192.png' });
+  };
 
   return (
     <div
@@ -74,6 +102,32 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        {/* Web Push Controls Bar */}
+        <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] font-bold text-emerald-900">
+            {pushState === 'granted'
+              ? 'إشعارات الجهاز (Web Push) مفعّلة ✓'
+              : pushState === 'denied'
+              ? 'الإشعارات محظورة من إعدادات المتصفح'
+              : 'فعّل الإشعارات الفورية على جهازك'}
+          </span>
+          {pushState === 'granted' ? (
+            <button
+              onClick={sendTestDeviceNotification}
+              className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold cursor-pointer shrink-0"
+            >
+              تجربة إشعار
+            </button>
+          ) : pushState !== 'unsupported' && pushState !== 'denied' ? (
+            <button
+              onClick={enableDevicePush}
+              className="px-2.5 py-1 rounded-lg bg-[#0B1F3A] text-white text-[10px] font-bold cursor-pointer shrink-0"
+            >
+              تفعيل الآن
+            </button>
+          ) : null}
         </div>
 
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">

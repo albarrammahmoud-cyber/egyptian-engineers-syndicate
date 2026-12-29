@@ -8,11 +8,16 @@ export type PortalSection =
   | 'home'
   | 'family'
   | 'discounts'
+  | 'map'
   | 'committees'
   | 'education'
   | 'library'
   | 'jobs'
+  | 'career_ai'
   | 'salaries'
+  | 'calculator'
+  | 'certificates'
+  | 'payments'
   | 'tenders'
   | 'social'
   | 'inquiries';
@@ -36,6 +41,7 @@ export interface AuthUser {
   committeeId?: string;
   engineerId?: string;
   vendorId?: string;
+  isVerifiedIdentity?: boolean;
 }
 
 export interface Governorate {

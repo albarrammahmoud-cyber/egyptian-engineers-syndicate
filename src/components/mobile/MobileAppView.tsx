@@ -480,6 +480,30 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
                   </button>
                 </form>
 
+                {/* Android APK / TWA Packaging & Push Quick Actions */}
+                <div className="bg-gradient-to-l from-[#0B1F3A] to-emerald-900 text-white rounded-2xl p-3.5 space-y-2">
+                  <div className="text-xs font-black">تثبيت التطبيق وحزمة Android APK (TWA / Capacitor)</div>
+                  <p className="text-[10px] text-emerald-100 leading-relaxed">
+                    التطبيق جاهز للتثبيت الفوري كـ PWA مع إشعارات Web Push، ومهيأ للتغليف كـ Android APK لمتجر Google Play عبر <span className="font-mono">capacitor.config.ts</span> و <span className="font-mono">assetlinks.json</span>.
+                  </p>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={installPWA}
+                      className="flex-1 bg-amber-400 text-[#0B1F3A] py-1.5 rounded-xl text-[11px] font-black cursor-pointer"
+                    >
+                      تثبيت على الهاتف الآن
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
+                      className="flex-1 bg-white/15 text-white py-1.5 rounded-xl text-[11px] font-bold cursor-pointer"
+                    >
+                      المساعد الصوتي AI 🎙️
+                    </button>
+                  </div>
+                </div>
+
                 <div className="text-xs font-extrabold text-slate-800">رسائلي السابقة ({tickets.length})</div>
                 {tickets.map((t) => (
                   <div key={t.id} className="bg-white rounded-2xl p-3 border border-slate-200 text-[11px] space-y-1">

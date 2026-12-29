@@ -129,6 +129,7 @@ const MIGRATIONS = [
   "ALTER TABLE vendors ADD COLUMN submission_type TEXT NOT NULL DEFAULT 'full_contract'",
   'ALTER TABLE vendors ADD COLUMN contact_person TEXT',
   'ALTER TABLE vendors ADD COLUMN proposal_note TEXT',
+  'ALTER TABLE users ADD COLUMN is_verified_identity INTEGER NOT NULL DEFAULT 0',
 ];
 
 async function runMigrations() {
@@ -137,6 +138,90 @@ async function runMigrations() {
       await execute(sql);
     } catch {
       // العمود موجود مسبقاً
+    }
+  }
+}
+
+async function seedEnhancements() {
+  const certCount = await queryOne('SELECT COUNT(*) AS cnt FROM certificates');
+  if (!certCount || Number(certCount.cnt) === 0) {
+    const demoCerts = [
+      [
+        'cert-demo-1',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        '482910',
+        'ورشة التحول الرقمي وبناء المنصات السحابية الهندسية',
+        'التحول الرقمي',
+        'لجنة التحول الرقمي — نقابة المهندسين بالبحيرة',
+        12,
+        'CERT-BEH-2026-482910-01',
+        '2026-11-18',
+      ],
+      [
+        'cert-demo-2',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        '482910',
+        'الكود المصري لتصميم وتنفيذ المنشآت الخرسانية (تحديث 2026)',
+        'الهندسة المدنية',
+        'اللجنة العلمية والثقافية — نقابة المهندسين بالبحيرة',
+        18,
+        'CERT-BEH-2026-482910-02',
+        '2026-12-05',
+      ],
+    ];
+    for (const c of demoCerts) {
+      try {
+        await execute(
+          `INSERT INTO certificates (id, user_id, engineer_name, syndicate_number, title, category, issuer, hours, qr_code, issued_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          c
+        );
+      } catch {
+        // ignore if already exists
+      }
+    }
+  }
+
+  const payCount = await queryOne('SELECT COUNT(*) AS cnt FROM payments');
+  if (!payCount || Number(payCount.cnt) === 0) {
+    const demoPays = [
+      [
+        'pay-demo-1',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        'membership',
+        'تجديد اشتراك العضوية السنوي 2026',
+        420,
+        'instapay',
+        'IPA-BEH-2026-88412',
+        'paid',
+        '2026-11-02T10:15:00.000Z',
+      ],
+      [
+        'pay-demo-2',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        'healthcare',
+        'تجديد مشروع الرعاية الصحية (المهندس + الأسرة)',
+        1450,
+        'fawry',
+        'FWR-9024-7715-09',
+        'paid',
+        '2026-11-20T14:30:00.000Z',
+      ],
+    ];
+    for (const p of demoPays) {
+      try {
+        await execute(
+          `INSERT INTO payments (id, user_id, engineer_name, service_type, title, amount_egp, provider, reference_code, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          p
+        );
+      } catch {
+        // ignore
+      }
     }
   }
 }
@@ -153,6 +238,7 @@ export async function initDatabase() {
   await seedCore();
   const { seedExtended } = await import('./seed.js');
   await seedExtended();
+  await seedEnhancements();
 }
 
 async function seedCore() {

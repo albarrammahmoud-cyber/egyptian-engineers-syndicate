@@ -11,6 +11,10 @@ import {
   UserCheck,
   Building2,
   Calendar,
+  Scale,
+  FileText,
+  Printer,
+  X,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { GOVERNORATES } from '../../data/governorates';
@@ -25,6 +29,25 @@ export const VendorMatrixInquiry: React.FC = () => {
   const [selectedService, setSelectedService] = useState<string>('الكل');
   const [scopeFilter, setScopeFilter] = useState<'interest_only' | 'all'>('interest_only');
   const [searchText, setSearchText] = useState<string>('');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [mouVendor, setMouVendor] = useState<Vendor | null>(null);
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) {
+        showToast('يمكنك مقارنة حتى 3 موردين في نفس الوقت');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const comparedVendors = useMemo(
+    () => vendors.filter((v) => compareIds.includes(v.id)),
+    [vendors, compareIds]
+  );
 
   const availableCenters = useMemo(() => {
     return GOVERNORATES.find((g) => g.name === queryGov)?.centers || [];
@@ -387,6 +410,26 @@ export const VendorMatrixInquiry: React.FC = () => {
                       <Copy className="w-3.5 h-3.5" />
                       <span>نسخ بطاقة العرض</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleCompare(v.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
+                        compareIds.includes(v.id)
+                          ? 'bg-indigo-700 text-white border-indigo-700'
+                          : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50'
+                      }`}
+                    >
+                      <Scale className="w-3.5 h-3.5" />
+                      <span>{compareIds.includes(v.id) ? 'مضاف للمقارنة ✓' : 'أضف للمقارنة'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMouVendor(v)}
+                      className="inline-flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>خطاب دعوة تعاقد PDF</span>
+                    </button>
                   </div>
 
                   {isProspective && (
@@ -405,6 +448,143 @@ export const VendorMatrixInquiry: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Floating Compare Bar */}
+      {comparedVendors.length >= 2 && (
+        <div className="fixed bottom-5 left-5 z-40 bg-[#0B1F3A] text-white px-5 py-3 rounded-2xl shadow-2xl border border-amber-400/40 flex items-center gap-3 no-print">
+          <Scale className="w-4 h-4 text-amber-300" />
+          <span className="text-xs font-bold">تم تحديد {comparedVendors.length} موردين للمقارنة</span>
+          <button
+            onClick={() => setShowCompareModal(true)}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B1F3A] text-xs font-black cursor-pointer"
+          >
+            عرض جدول المقارنة الذكية
+          </button>
+          <button onClick={() => setCompareIds([])} className="text-slate-300 hover:text-white cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Side-by-Side Comparison Modal */}
+      {showCompareModal && comparedVendors.length >= 2 && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-black text-[#0B1F3A] flex items-center gap-2">
+                <Scale className="w-5 h-5 text-indigo-700" /> المقارنة الذكية بين عروض الموردين
+              </h3>
+              <button onClick={() => setShowCompareModal(false)} className="p-1.5 rounded-xl bg-slate-100 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-right border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700">
+                    <th className="p-3 font-black">معيار المقارنة</th>
+                    {comparedVendors.map((v) => (
+                      <th key={v.id} className="p-3 font-black text-[#0B1F3A]">{v.name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">التخصص</td>
+                    {comparedVendors.map((v) => <td key={v.id} className="p-3">{v.category}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">أعلى نسبة خصم</td>
+                    {comparedVendors.map((v) => {
+                      const mx = Math.max(0, ...v.discounts.map((d) => d.discountPercent));
+                      return <td key={v.id} className="p-3 font-black text-emerald-700 text-base">{mx}%</td>;
+                    })}
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">عدد الفروع المغطاة</td>
+                    {comparedVendors.map((v) => (
+                      <td key={v.id} className="p-3 font-bold">{v.branches.length} فرع ({v.branches.map((b) => b.center).join('، ')})</td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">عدد الخدمات المشمولة بالخصم</td>
+                    {comparedVendors.map((v) => <td key={v.id} className="p-3">{v.discounts.length} خدمة</td>)}
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">مؤشر الأفضلية التعاقدية (AI Score)</td>
+                    {comparedVendors.map((v) => {
+                      const mx = Math.max(0, ...v.discounts.map((d) => d.discountPercent));
+                      const score = Math.min(99, Math.round(mx * 1.4 + v.branches.length * 12 + v.discounts.length * 6));
+                      return (
+                        <td key={v.id} className="p-3">
+                          <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-900 font-black">{score} / 100</span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  <tr>
+                    <td className="p-3 font-bold text-slate-600">إجراء مباشر</td>
+                    {comparedVendors.map((v) => (
+                      <td key={v.id} className="p-3">
+                        <button
+                          onClick={() => { setShowCompareModal(false); setMouVendor(v); }}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-bold cursor-pointer"
+                        >
+                          إصدار خطاب دعوة للتعاقد
+                        </button>
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Official MOU Invitation Letter PDF Modal */}
+      {mouVendor && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" dir="rtl">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-7 shadow-2xl border-2 border-[#0B1F3A] space-y-4">
+            <div className="flex items-start justify-between border-b-2 border-amber-500 pb-3">
+              <div>
+                <div className="text-xs font-black text-emerald-800">نقابة المهندسين المصرية — نقابة المهندسين الفرعية بالبحيرة</div>
+                <h3 className="text-lg font-black text-[#0B1F3A] mt-1">خطاب دعوة رسمية لإتمام التعاقد (MOU Draft)</h3>
+                <p className="text-[11px] text-slate-500">رقم مرجعي: BEH-MOU-{mouVendor.code} • التاريخ: {new Date().toISOString().slice(0, 10)}</p>
+              </div>
+              <button onClick={() => setMouVendor(null)} className="p-1.5 rounded-xl bg-slate-100 cursor-pointer no-print">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs sm:text-sm text-slate-800 space-y-3 leading-relaxed">
+              <p>السادة / إدارة <strong>{mouVendor.name}</strong> ({mouVendor.category}) المحترمين،</p>
+              <p>تحية طيبة وبعد،،،</p>
+              <p>
+                تتشرف لجنة التعاقدات والرعاية الصحية بنقابة المهندسين بالبحيرة بإخطاركم بقبول العرض المبدئي المقدم من سيادتكم عبر المنصة الرقمية للنقابة، والذي يشمل تغطية فروعكم في:{' '}
+                <strong>{mouVendor.branches.map((b) => `${b.governorate} (${b.center})`).join('، ')}</strong>، بنسبة خصم تصل إلى{' '}
+                <strong>{Math.max(0, ...mouVendor.discounts.map((d) => d.discountPercent))}%</strong> لصالح المهندسين وأسرهم.
+              </p>
+              <p>
+                نرجو التكرم بموافاتنا بصورة السجل التجاري والبطاقة الضريبية وتوقيع البروتوكول الرسمي بمقر النقابة بدمنهور أو عبر بوابة المتعاقدين الرقمية لتفعيل ظهور منشأتكم فوراً على التطبيق والموقع الإلكتروني.
+              </p>
+              <div className="pt-4 flex items-center justify-between text-xs font-bold text-[#0B1F3A]">
+                <span>مقرر لجنة الرعاية والتعاقدات</span>
+                <span>يعتمد،، نقيب المهندسين بالبحيرة</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 no-print">
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F3A] text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> طباعة / حفظ الخطاب PDF
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
