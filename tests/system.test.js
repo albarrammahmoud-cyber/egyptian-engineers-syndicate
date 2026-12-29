@@ -258,3 +258,24 @@ test('9. تسجيل عرض مورد مبدئي بدون تعاقد فعلي وا
   assert.equal(promoted.status, 200);
   assert.equal(promoted.data.submissionType, 'full_contract');
 });
+
+test('10. توافق مدخل Vercel Serverless (api/index.js) مع التهيئة الكسولة لقاعدة البيانات', async () => {
+  const http = await import('node:http');
+  const { default: vercelHandler } = await import('../api/index.js');
+  const serverlessSim = http.createServer((req, res) => vercelHandler(req, res));
+  await new Promise((resolve) => serverlessSim.listen(0, resolve));
+  const simBase = `http://127.0.0.1:${serverlessSim.address().port}`;
+  try {
+    const res = await fetch(`${simBase}/api/health`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+
+    const venRes = await fetch(`${simBase}/api/vendors?submissionType=interest_only`);
+    assert.equal(venRes.status, 200);
+    const vendors = await venRes.json();
+    assert.ok(vendors.length >= 6);
+  } finally {
+    await new Promise((resolve) => serverlessSim.close(resolve));
+  }
+});

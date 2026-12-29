@@ -13,7 +13,11 @@ const secretFile = path.resolve(__dirname, '..', 'database', '.session_secret');
 
 /** المفتاح السري: من متغير البيئة SESSION_SECRET في الإنتاج، أو يُولّد ويُحفظ محلياً للتطوير. */
 function loadSecret() {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32) return process.env.SESSION_SECRET;
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) return process.env.SESSION_SECRET;
+  if (process.env.VERCEL) {
+    const seed = process.env.VERCEL_PROJECT_ID || process.env.VERCEL_GIT_REPO_SLUG || 'behira-syndicate-vercel-key';
+    return crypto.createHash('sha512').update(`syndicate-hmac:${seed}`).digest('hex');
+  }
   try {
     if (fs.existsSync(secretFile)) return fs.readFileSync(secretFile, 'utf-8').trim();
     const s = crypto.randomBytes(48).toString('hex');

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -8,9 +9,14 @@ const rootDir = path.resolve(__dirname, '..');
 const dbDir = path.join(rootDir, 'database');
 const schemaPath = path.join(dbDir, 'schema.sql');
 
-const DATABASE_URL = process.env.DATABASE_URL;
+const DATABASE_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+export const isVercel = Boolean(process.env.VERCEL);
 export const isPostgres = Boolean(DATABASE_URL);
-export const dbType = isPostgres ? 'PostgreSQL (External)' : 'SQLite (Local)';
+export const dbType = isPostgres
+  ? 'PostgreSQL (Cloud)'
+  : isVercel
+  ? 'SQLite (Vercel Serverless /tmp)'
+  : 'SQLite (Local)';
 
 let pgPool = null;
 let sqliteDb = null;
@@ -23,10 +29,16 @@ function toPgPlaceholders(sql) {
 async function getSqlite() {
   if (!sqliteDb) {
     const { DatabaseSync } = await import('node:sqlite');
-    if (!fs.existsSync(dbDir)) {
-      fs.mkdirSync(dbDir, { recursive: true });
+    const targetPath =
+      process.env.SQLITE_PATH ||
+      (isVercel ? path.join(os.tmpdir(), 'syndicate.db') : path.join(dbDir, 'syndicate.db'));
+    if (targetPath !== ':memory:') {
+      const dir = path.dirname(targetPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
     }
-    sqliteDb = new DatabaseSync(process.env.SQLITE_PATH || path.join(dbDir, 'syndicate.db'));
+    sqliteDb = new DatabaseSync(targetPath);
     sqliteDb.exec('PRAGMA foreign_keys = ON;');
   }
   return sqliteDb;

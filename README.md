@@ -33,7 +33,15 @@ npm run server
 npm run dev
 ```
 
-## البناء والنشر للإنتاج (Docker / Railway / Render / VPS)
+## البناء والنشر للإنتاج (Vercel — مجاني ومستدام / Docker / Render / VPS)
+
+### أولاً: النشر المجاني الفوري على Vercel (مُوصى به)
+المشروع مهيأ بالكامل للعمل على **Vercel** (واجهة Vite عبر Edge CDN + خادم الـ API وقاعدة البيانات عبر `api/index.js` و`vercel.json`):
+1. افتح https://vercel.com/new وسجّل الدخول بحساب **GitHub**.
+2. اختر المستودع `egyptian-engineers-syndicate` واضغط **Deploy** مباشرةً (جميع الإعدادات مبرمجة تلقائياً في `vercel.json`).
+3. **لحفظ البيانات بشكل دائم عبر السحابة (مجاني بالكامل):** من لوحة مشروعك في Vercel افتح تبويب **Storage** ← اختر **Neon Postgres (Free)** واضغط **Connect**؛ سيتعرف الخادم تلقائياً على متغير `POSTGRES_URL` / `DATABASE_URL` ويبني الجداول الـ 14 تلقائياً عند أول طلب! (كما يعمل المشروع فوراً حتى قبل ربط Postgres باستخدام قاعدة SQLite السحابية المؤقتة في `/tmp`).
+
+### ثانياً: التشغيل عبر الخوادم التقليدية أو Docker
 ```bash
 npm run build
 npm start

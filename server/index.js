@@ -34,9 +34,28 @@ const distDir = path.join(rootDir, 'dist');
 export const app = express();
 const PORT = process.env.PORT || 4000;
 
+let dbReadyPromise = null;
+export function ensureDatabaseReady() {
+  if (!dbReadyPromise) {
+    dbReadyPromise = initDatabase().catch((err) => {
+      dbReadyPromise = null;
+      throw err;
+    });
+  }
+  return dbReadyPromise;
+}
+
 app.use(securityHeaders);
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await ensureDatabaseReady();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 app.use(authOptional);
 
 // ── تسجيل العمليات والمساءلة (Audit Log Helper) ─────────────────────────────
@@ -1577,8 +1596,8 @@ app.post('/api/admin/restore', requireRole('admin'), async (req, res, next) => {
   }
 });
 
-// ── خدمة ملفات الواجهة المبنية للإنتاج ───────────────────────────────────────
-if (fs.existsSync(distDir)) {
+// ── خدمة ملفات الواجهة المبنية للإنتاج (في الخوادم التقليدية فقط؛ على Vercel يخدمها CDN تلقائياً) ──
+if (!process.env.VERCEL && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
   app.use((_req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));
@@ -1594,7 +1613,7 @@ app.use((err, _req, res, _next) => {
 });
 
 export async function startServer(port = PORT) {
-  await initDatabase();
+  await ensureDatabaseReady();
   return new Promise((resolve) => {
     const srv = app.listen(port, () => {
       console.log(`Syndicate API running on http://localhost:${srv.address().port} [${dbType}]`);
@@ -1603,7 +1622,7 @@ export async function startServer(port = PORT) {
   });
 }
 
-if (process.env.NO_AUTO_LISTEN !== '1') {
+if (process.env.NO_AUTO_LISTEN !== '1' && !process.env.VERCEL) {
   startServer().catch((err) => {
     console.error('Failed to initialize database:', err);
     process.exit(1);
