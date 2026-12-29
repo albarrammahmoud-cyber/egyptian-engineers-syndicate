@@ -377,8 +377,8 @@ export const WebPortal: React.FC = () => {
                 },
                 {
                   id: 'payments' as PortalSection,
-                  title: '15. بوابة الدفع الإلكتروني',
-                  desc: 'سداد الاشتراك والرعاية والدورات عبر Fawry و Paymob و InstaPay بإيصال فوري.',
+                  title: '15. بوابة الدفع الإلكتروني (الدورات والرحلات)',
+                  desc: 'حجز وسداد الدورات التدريبية والرحلات النقابية عبر Fawry و Paymob و InstaPay بإيصال فوري.',
                   icon: <CreditCard className="w-5 h-5 text-[#0B1F3A]" />,
                 },
               ].map((card) => (

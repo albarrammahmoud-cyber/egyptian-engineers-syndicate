@@ -14,10 +14,10 @@ interface PaymentRecord {
 }
 
 const SERVICES = [
-  { id: 'membership', title: 'تجديد الاشتراك السنوي للعضوية (2026)', amount: 420 },
-  { id: 'healthcare', title: 'اشتراك مشروع الرعاية الصحية (المهندس + الأسرة)', amount: 1450 },
   { id: 'course', title: 'حجز دورة التحول الرقمي وإدارة المشروعات BIM', amount: 650 },
+  { id: 'course', title: 'حجز دورة الذكاء الاصطناعي وتطبيقاته الهندسية', amount: 550 },
   { id: 'trip', title: 'حجز رحلة نقابية أسرية (مصيف مرسى مطروح / شرم)', amount: 1200 },
+  { id: 'trip', title: 'حجز رحلة اليوم الواحد للعائلات (الإسكندرية / العلمين)', amount: 450 },
 ];
 
 export const OnlinePaymentsCenter: React.FC = () => {
@@ -70,7 +70,7 @@ export const OnlinePaymentsCenter: React.FC = () => {
         </span>
         <h2 className="text-xl sm:text-2xl font-black">المدفوعات الإلكترونية (Fawry • Paymob • InstaPay)</h2>
         <p className="text-xs sm:text-sm text-emerald-100 mt-1">
-          جدّد اشتراكك السنوي أو الرعاية الصحية أو احجز الدورات والرحلات أونلاين مع إيصال رقمي فوري ومسجل بسجل التدقيق.
+          احجز الدورات التدريبية والرحلات والأنشطة النقابية أونلاين مع إيصال رقمي فوري ومسجل بسجل التدقيق.
         </p>
       </div>
 
@@ -81,10 +81,10 @@ export const OnlinePaymentsCenter: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {SERVICES.map((s) => (
               <button
-                key={s.id}
+                key={s.title}
                 onClick={() => setSelectedService(s)}
                 className={`text-right p-3.5 rounded-2xl border cursor-pointer transition ${
-                  selectedService.id === s.id
+                  selectedService.title === s.title
                     ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/20'
                     : 'border-slate-200 hover:bg-slate-50'
                 }`}

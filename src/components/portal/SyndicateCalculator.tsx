@@ -206,10 +206,10 @@ export const SyndicateCalculator: React.FC = () => {
               تغطي خصومات شبكة المتعاقدين الرقمية (بمتوسط 28% طبي و15% تجاري) تكلفة الاشتراك والرعاية الصحية بالكامل وتحقق وفراً حقيقياً للأسرة. الأرقام استرشادية وتخضع للائحة النقابة السارية.
             </p>
             <button
-              onClick={() => setPortalSection('payments')}
+              onClick={() => setPortalSection('discounts')}
               className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B1F3A] font-black text-xs cursor-pointer transition"
             >
-              سداد الاشتراك أو الرعاية الصحية إلكترونياً الآن (Fawry / Paymob / InstaPay) ←
+              تصفّح دليل الخصومات الطبية والتجارية المعتمدة الآن ←
             </button>
           </div>
         </div>

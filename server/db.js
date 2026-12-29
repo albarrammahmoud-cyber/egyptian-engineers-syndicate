@@ -184,32 +184,39 @@ async function seedEnhancements() {
     }
   }
 
-  const payCount = await queryOne('SELECT COUNT(*) AS cnt FROM payments');
+  // إزالة سجلات اشتراك النقابة/الرعاية التجريبية القديمة وإبقاء الدورات والرحلات فقط
+  try {
+    await execute("DELETE FROM payments WHERE id IN ('pay-demo-1', 'pay-demo-2')");
+  } catch {
+    // ignore
+  }
+
+  const payCount = await queryOne("SELECT COUNT(*) AS cnt FROM payments WHERE service_type IN ('course', 'trip')");
   if (!payCount || Number(payCount.cnt) === 0) {
     const demoPays = [
       [
-        'pay-demo-1',
+        'pay-demo-course-1',
         'usr-eng-1',
         'م. أحمد محمود عبد الرحمن',
-        'membership',
-        'تجديد اشتراك العضوية السنوي 2026',
-        420,
+        'course',
+        'حجز دورة التحول الرقمي وإدارة المشروعات BIM',
+        650,
         'instapay',
         'IPA-BEH-2026-88412',
         'paid',
-        '2026-11-02T10:15:00.000Z',
+        '2026-11-12T10:15:00.000Z',
       ],
       [
-        'pay-demo-2',
+        'pay-demo-trip-1',
         'usr-eng-1',
         'م. أحمد محمود عبد الرحمن',
-        'healthcare',
-        'تجديد مشروع الرعاية الصحية (المهندس + الأسرة)',
-        1450,
+        'trip',
+        'حجز رحلة نقابية أسرية (مصيف مرسى مطروح / شرم)',
+        1200,
         'fawry',
         'FWR-9024-7715-09',
         'paid',
-        '2026-11-20T14:30:00.000Z',
+        '2026-11-24T14:30:00.000Z',
       ],
     ];
     for (const p of demoPays) {
