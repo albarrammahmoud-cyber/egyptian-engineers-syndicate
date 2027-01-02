@@ -1690,13 +1690,16 @@ app.post('/api/certificates/issue', requireAuth, async (req, res, next) => {
   }
 });
 
-// ── 13. بوابة الدفع الإلكتروني للدورات والرحلات (Fawry / Paymob / InstaPay) ─
+// ── 13. بوابة الدفع الإلكتروني (الدورات • الرحلات • القاعات • رمضان • الباقات • الحج والعمرة) ─
+const ALLOWED_PAYMENT_TYPES = ['course', 'trip', 'hall_booking', 'ramadan_coupons', 'mobile_bundles', 'hajj_umrah'];
+
 app.get('/api/payments', requireAuth, async (req, res, next) => {
   try {
     const isAdmin = req.auth.role === 'admin';
+    const inClause = ALLOWED_PAYMENT_TYPES.map((t) => `'${t}'`).join(', ');
     const rows = isAdmin
-      ? await queryAll("SELECT * FROM payments WHERE service_type IN ('course', 'trip') ORDER BY created_at DESC LIMIT 100")
-      : await queryAll("SELECT * FROM payments WHERE user_id = ? AND service_type IN ('course', 'trip') ORDER BY created_at DESC", [req.auth.sub]);
+      ? await queryAll(`SELECT * FROM payments WHERE service_type IN (${inClause}) ORDER BY created_at DESC LIMIT 100`)
+      : await queryAll(`SELECT * FROM payments WHERE user_id = ? AND service_type IN (${inClause}) ORDER BY created_at DESC`, [req.auth.sub]);
     res.json(
       rows.map((p) => ({
         id: p.id,
@@ -1718,7 +1721,11 @@ app.get('/api/payments', requireAuth, async (req, res, next) => {
 
 app.post('/api/payments/checkout', requireAuth, async (req, res, next) => {
   try {
-    const serviceType = v.oneOf(req.body?.serviceType || 'course', 'نوع الخدمة (دورات أو رحلات فقط)', ['course', 'trip']);
+    const serviceType = v.oneOf(
+      req.body?.serviceType || 'course',
+      'نوع الخدمة (الدورات، الرحلات، القاعات، بونات رمضان، باقات الموبايل، أو الحج والعمرة فقط)',
+      ALLOWED_PAYMENT_TYPES
+    );
     const title = v.str(req.body?.title, 'اسم الخدمة', { min: 3, max: 180 });
     const amountEgp = Math.max(10, Math.min(100000, Math.round(Number(req.body?.amountEgp || 0))));
     const provider = v.oneOf(req.body?.provider, 'بوابة الدفع', ['fawry', 'paymob', 'instapay']);

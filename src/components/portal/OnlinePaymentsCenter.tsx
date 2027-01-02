@@ -14,10 +14,16 @@ interface PaymentRecord {
 }
 
 const SERVICES = [
-  { id: 'course', title: 'حجز دورة التحول الرقمي وإدارة المشروعات BIM', amount: 650 },
-  { id: 'course', title: 'حجز دورة الذكاء الاصطناعي وتطبيقاته الهندسية', amount: 550 },
-  { id: 'trip', title: 'حجز رحلة نقابية أسرية (مصيف مرسى مطروح / شرم)', amount: 1200 },
-  { id: 'trip', title: 'حجز رحلة اليوم الواحد للعائلات (الإسكندرية / العلمين)', amount: 450 },
+  { id: 'course', category: 'دورات تدريبية', title: 'حجز دورة التحول الرقمي وإدارة المشروعات BIM', amount: 650 },
+  { id: 'course', category: 'دورات تدريبية', title: 'حجز دورة الذكاء الاصطناعي وتطبيقاته الهندسية', amount: 550 },
+  { id: 'trip', category: 'رحلات نقابية', title: 'حجز رحلة نقابية أسرية (مصيف مرسى مطروح / شرم)', amount: 1200 },
+  { id: 'trip', category: 'رحلات نقابية', title: 'حجز رحلة اليوم الواحد للعائلات (الإسكندرية / العلمين)', amount: 450 },
+  { id: 'hall_booking', category: 'قاعات الأفراح والسبوع', title: 'حجز القاعة الملكية بنادي المهندسين بدمنهور (خصم 35%)', amount: 18500 },
+  { id: 'hall_booking', category: 'قاعات الأفراح والسبوع', title: 'حجز قاعة الياسمين للسبوع والخطوبة — دمنهور', amount: 9200 },
+  { id: 'ramadan_coupons', category: 'بونات رمضان', title: 'بون رمضان الذهبي المدعوم (قيمة شرائية 1000 ج.م)', amount: 700 },
+  { id: 'ramadan_coupons', category: 'بونات رمضان', title: 'كرتونة الخير الرمضانية العائلية (22 صنفاً)', amount: 280 },
+  { id: 'mobile_bundles', category: 'باقات الموبايل', title: 'اشتراك باقة الموبايل المخفضة للمهندسين (خصم 55%)', amount: 195 },
+  { id: 'hajj_umrah', category: 'الحج والعمرة', title: 'مقدم حجز / قسط شهري لبرنامج العمرة النقابي', amount: 3250 },
 ];
 
 export const OnlinePaymentsCenter: React.FC = () => {
@@ -70,7 +76,7 @@ export const OnlinePaymentsCenter: React.FC = () => {
         </span>
         <h2 className="text-xl sm:text-2xl font-black">المدفوعات الإلكترونية (Fawry • Paymob • InstaPay)</h2>
         <p className="text-xs sm:text-sm text-emerald-100 mt-1">
-          احجز الدورات التدريبية والرحلات والأنشطة النقابية أونلاين مع إيصال رقمي فوري ومسجل بسجل التدقيق.
+          سداد إلكتروني فوري لحجز <strong>الدورات التدريبية، الرحلات، قاعات الأفراح والسبوع، بونات رمضان، باقات الموبايل المخفضة، وبرامج الحج والعمرة</strong> (البرقيات مجانية، وتُستبعد اشتراكات العضوية والرعاية الصحية).
         </p>
       </div>
 
@@ -78,7 +84,7 @@ export const OnlinePaymentsCenter: React.FC = () => {
         {/* Checkout Card */}
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
           <h3 className="text-sm font-black text-[#0B1F3A]">1. اختر الخدمة النقابية</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pl-1">
             {SERVICES.map((s) => (
               <button
                 key={s.title}
@@ -89,6 +95,9 @@ export const OnlinePaymentsCenter: React.FC = () => {
                     : 'border-slate-200 hover:bg-slate-50'
                 }`}
               >
+                <span className="inline-block text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 mb-1">
+                  {s.category}
+                </span>
                 <div className="text-xs font-extrabold text-[#0B1F3A]">{s.title}</div>
                 <div className="text-sm font-black text-emerald-700 mt-1">{s.amount.toLocaleString()} ج.م</div>
               </button>
