@@ -279,3 +279,55 @@ test('10. توافق مدخل Vercel Serverless (api/index.js) مع التهيئ
     await new Promise((resolve) => serverlessSim.close(resolve));
   }
 });
+
+test('11. التصويت الإلكتروني السري والمشفر (AES-256-GCM + OTP + منع التكرار + سلامة سلسلة SHA-256)', async () => {
+  const engDemo = await api('/api/auth/demo-login', { method: 'POST', body: { userId: 'usr-eng-1' } });
+  const token = engDemo.data.token;
+
+  const list = await api('/api/elections', { token });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.length, 3);
+  const el = list.data.find((e) => e.id === 'el-branch-beheira-2027');
+  assert.ok(el && el.candidates.length >= 3);
+
+  // 1. طلب OTP لهاتف العضو المسجل بالنقابة
+  const otpReq = await api(`/api/elections/${el.id}/request-otp`, {
+    method: 'POST',
+    token,
+    body: { channel: 'sms' },
+  });
+  assert.equal(otpReq.status, 200);
+  assert.ok(otpReq.data.otpId && otpReq.data.demoCode?.length === 6);
+
+  // 2. إيداع صوت مشفر AES-256-GCM
+  const cast = await api(`/api/elections/${el.id}/cast`, {
+    method: 'POST',
+    token,
+    body: {
+      candidateId: el.candidates[0].id,
+      otpId: otpReq.data.otpId,
+      code: otpReq.data.demoCode,
+    },
+  });
+  assert.equal(cast.status, 201);
+  assert.equal(cast.data.encryption, 'AES-256-GCM');
+  assert.ok(cast.data.receiptCode.startsWith('VOTE-'));
+
+  // 3. منع التصويت المزدوج تماماً (400)
+  const doubleTry = await api(`/api/elections/${el.id}/request-otp`, {
+    method: 'POST',
+    token,
+    body: { channel: 'sms' },
+  });
+  assert.equal(doubleTry.status, 400);
+
+  // 4. التحقق العام من الإيصال المجهول وسلامة سلسلة الكتل SHA-256
+  const verReceipt = await api(`/api/elections/${el.id}/verify-receipt/${encodeURIComponent(cast.data.receiptCode)}`);
+  assert.equal(verReceipt.status, 200);
+  assert.equal(verReceipt.data.valid, true);
+
+  const verChain = await api(`/api/elections/${el.id}/verify-integrity`);
+  assert.equal(verChain.status, 200);
+  assert.equal(verChain.data.chainValid, true);
+  assert.ok(verChain.data.totalSealedBallots >= 6);
+});

@@ -22,12 +22,14 @@ import {
   Calculator,
   Award,
   CreditCard,
+  Vote,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { PortalSection, SearchResultItem } from '../../types';
 import { FamilyDigitalID } from './FamilyDigitalID';
 import { DiscountsDirectory } from './DiscountsDirectory';
 import { BeheiraInteractiveMap } from './BeheiraInteractiveMap';
+import { RemoteVotingCenter } from './RemoteVotingCenter';
 import { CommitteesAndMedia } from './CommitteesAndMedia';
 import { EducationPlatform } from './EducationPlatform';
 import { DigitalLibrary } from './DigitalLibrary';
@@ -90,6 +92,7 @@ export const WebPortal: React.FC = () => {
     { id: 'family', label: 'الهوية والأسرة (QR)', icon: <QrCode className="w-4 h-4" /> },
     { id: 'discounts', label: 'العروض والخصومات', icon: <Percent className="w-4 h-4" /> },
     { id: 'map', label: 'خريطة البحيرة GIS', icon: <MapIcon className="w-4 h-4" /> },
+    { id: 'voting', label: 'التصويت الإلكتروني', icon: <Vote className="w-4 h-4" /> },
     { id: 'committees', label: 'الأخبار واللجان', icon: <Users className="w-4 h-4" /> },
     { id: 'education', label: 'التعليم والمعلم الذكي', icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'library', label: 'المكتبة الرقمية', icon: <Library className="w-4 h-4" /> },
@@ -381,6 +384,12 @@ export const WebPortal: React.FC = () => {
                   desc: 'حجز وسداد الدورات التدريبية والرحلات النقابية عبر Fawry و Paymob و InstaPay بإيصال فوري.',
                   icon: <CreditCard className="w-5 h-5 text-[#0B1F3A]" />,
                 },
+                {
+                  id: 'voting' as PortalSection,
+                  title: '16. التصويت الإلكتروني السري عن بُعد',
+                  desc: 'انتخابات النقابة العامة والفرعية والتجديد النصفي عبر هاتف العضو بتشفير AES-256-GCM.',
+                  icon: <Vote className="w-5 h-5 text-emerald-700" />,
+                },
               ].map((card) => (
                 <button
                   key={card.id}
@@ -408,6 +417,7 @@ export const WebPortal: React.FC = () => {
       {portalSection === 'family' && <FamilyDigitalID />}
       {portalSection === 'discounts' && <DiscountsDirectory />}
       {portalSection === 'map' && <BeheiraInteractiveMap />}
+      {portalSection === 'voting' && <RemoteVotingCenter />}
       {portalSection === 'committees' && <CommitteesAndMedia />}
       {portalSection === 'education' && <EducationPlatform />}
       {portalSection === 'library' && <DigitalLibrary />}

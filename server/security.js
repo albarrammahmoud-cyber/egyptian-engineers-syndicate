@@ -30,6 +30,26 @@ function loadSecret() {
 }
 const SECRET = loadSecret();
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000; // 8 ساعات
+const BALLOT_AES_KEY = crypto.createHash('sha256').update(`ballot-aes-256-gcm:${SECRET}`).digest();
+
+/** تشفير بطاقة التصويت بخوارزمية AES-256-GCM (سرية 100% ومصادقة سلامة البيانات) */
+export function encryptBallot(payloadObj) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', BALLOT_AES_KEY, iv);
+  const plaintext = Buffer.from(JSON.stringify(payloadObj), 'utf-8');
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return `aes256gcm$${iv.toString('hex')}$${authTag.toString('hex')}$${encrypted.toString('hex')}`;
+}
+
+export function sha256Hex(input) {
+  return crypto.createHash('sha256').update(String(input)).digest('hex');
+}
+
+/** بصمة أحادية الاتجاه للناخب لمنع التكرار دون إمكانية ربطها بصوته أبداً */
+export function hashVoterKey(electionId, userId) {
+  return crypto.createHmac('sha256', SECRET).update(`voter-roll:${electionId}:${userId}`).digest('hex');
+}
 
 // ── كلمات المرور (scrypt + salt) ─────────────────────────────────────────
 export function hashPassword(password) {

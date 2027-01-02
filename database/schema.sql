@@ -279,6 +279,57 @@ CREATE TABLE IF NOT EXISTS otp_verifications (
   created_at TEXT NOT NULL
 );
 
+-- ── 13. منظومة التصويت الإلكتروني السري والمشفر عن بُعد (AES-256-GCM + Hash Chain) ──
+CREATE TABLE IF NOT EXISTS elections (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  election_type TEXT NOT NULL CHECK (election_type IN ('general', 'branch', 'midterm')),
+  scope_label TEXT NOT NULL,
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('upcoming', 'open', 'closed')),
+  show_live_results INTEGER NOT NULL DEFAULT 1,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS election_candidates (
+  id TEXT PRIMARY KEY,
+  election_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  syndicate_number TEXT NOT NULL,
+  division TEXT NOT NULL,
+  position_title TEXT NOT NULL,
+  list_name TEXT,
+  bio TEXT NOT NULL,
+  symbol_code TEXT NOT NULL,
+  FOREIGN KEY (election_id) REFERENCES elections(id) ON DELETE CASCADE
+);
+
+-- سجل الأهلية ومنع التصويت المزدوج فقط (مفصول تماماً عن جدول الأصوات ولا يحتوي على اختيار الناخب!)
+CREATE TABLE IF NOT EXISTS election_voter_roll (
+  id TEXT PRIMARY KEY,
+  election_id TEXT NOT NULL,
+  voter_hash TEXT NOT NULL,
+  voted_at TEXT NOT NULL,
+  UNIQUE (election_id, voter_hash),
+  FOREIGN KEY (election_id) REFERENCES elections(id) ON DELETE CASCADE
+);
+
+-- صندوق الاقتراع الإلكتروني المشفر (خالٍ تماماً من أي معرف للناخب + سلسلة تجزئة SHA-256 لمنع التلاعب)
+CREATE TABLE IF NOT EXISTS election_ballots (
+  id TEXT PRIMARY KEY,
+  election_id TEXT NOT NULL,
+  candidate_id TEXT NOT NULL,
+  encrypted_payload TEXT NOT NULL,
+  receipt_code TEXT NOT NULL UNIQUE,
+  prev_chain_hash TEXT NOT NULL,
+  block_hash TEXT NOT NULL,
+  cast_at TEXT NOT NULL,
+  FOREIGN KEY (election_id) REFERENCES elections(id) ON DELETE CASCADE,
+  FOREIGN KEY (candidate_id) REFERENCES election_candidates(id) ON DELETE CASCADE
+);
+
 -- ── الفهارس ───────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_branches_gov_center ON vendor_branches(governorate, center);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status);
@@ -292,3 +343,5 @@ CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_certificates_user ON certificates(user_id);
 CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
 CREATE INDEX IF NOT EXISTS idx_otp_user ON otp_verifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_ballots_election ON election_ballots(election_id);
+CREATE INDEX IF NOT EXISTS idx_voter_roll_election ON election_voter_roll(election_id);

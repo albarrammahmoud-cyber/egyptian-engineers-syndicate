@@ -18,10 +18,12 @@ import {
   BookOpen,
   MessageSquarePlus,
   Send,
+  Vote,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { SyndicateLogo } from '../SyndicateLogo';
 import { ThemeSwitcher } from '../ThemeSwitcher';
+import { RemoteVotingCenter } from '../portal/RemoteVotingCenter';
 import type { SupportTicket } from '../../types';
 
 interface MobileAppViewProps {
@@ -31,7 +33,7 @@ interface MobileAppViewProps {
   onLogout?: () => void;
 }
 
-type MobileTab = 'qr' | 'news' | 'nearby' | 'jobs' | 'library' | 'support';
+type MobileTab = 'qr' | 'voting' | 'news' | 'nearby' | 'jobs' | 'library' | 'support';
 
 export const MobileAppView: React.FC<MobileAppViewProps> = ({
   unreadNotifications = 0,
@@ -442,6 +444,8 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
             )}
 
             {/* TAB 6: Support, Complaints & Suggestions */}
+            {activeTab === 'voting' && <RemoteVotingCenter compact />}
+
             {activeTab === 'support' && (
               <div className="space-y-3">
                 <form onSubmit={handleMobileTicket} className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs space-y-2.5">
@@ -520,10 +524,11 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
             )}
           </div>
 
-          {/* 6-Item Mobile Bottom Navigation Bar */}
-          <div className="bg-white border-t border-slate-200 px-1.5 py-1.5 grid grid-cols-6 gap-0.5 shrink-0">
+          {/* 7-Item Mobile Bottom Navigation Bar */}
+          <div className="bg-white border-t border-slate-200 px-1 py-1.5 grid grid-cols-7 gap-0.5 shrink-0">
             {[
               { id: 'qr' as MobileTab, label: 'QR', icon: <QrCode className="w-4 h-4" /> },
+              { id: 'voting' as MobileTab, label: 'التصويت', icon: <Vote className="w-4 h-4" /> },
               { id: 'news' as MobileTab, label: 'الأخبار', icon: <Newspaper className="w-4 h-4" /> },
               { id: 'nearby' as MobileTab, label: 'العروض', icon: <MapPin className="w-4 h-4" /> },
               { id: 'jobs' as MobileTab, label: 'الوظائف', icon: <Briefcase className="w-4 h-4" /> },

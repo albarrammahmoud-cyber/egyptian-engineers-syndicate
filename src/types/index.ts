@@ -9,6 +9,7 @@ export type PortalSection =
   | 'family'
   | 'discounts'
   | 'map'
+  | 'voting'
   | 'committees'
   | 'education'
   | 'library'
