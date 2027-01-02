@@ -331,3 +331,43 @@ test('11. التصويت الإلكتروني السري والمشفر (AES-256
   assert.equal(verChain.data.chainValid, true);
   assert.ok(verChain.data.totalSealedBallots >= 6);
 });
+
+test('12. الخدمات الاجتماعية والرفاهية والبرقيات (قاعات • رمضان • باقات • حج وعمرة • برقيات)', async () => {
+  const engDemo = await api('/api/auth/demo-login', { method: 'POST', body: { userId: 'usr-eng-1' } });
+  const token = engDemo.data.token;
+
+  const hallReq = await api('/api/member-services', {
+    method: 'POST',
+    token,
+    body: {
+      serviceKind: 'hall_booking',
+      title: 'حجز قاعة الياسمين للسبوع — دمنهور',
+      amountEgp: 9200,
+      details: { hallName: 'قاعة الياسمين', eventType: 'حفل سبوع', guests: 100 },
+    },
+  });
+  assert.equal(hallReq.status, 201);
+  assert.ok(hallReq.data.referenceCode.startsWith('SRV-HAL-'));
+
+  const tgReq = await api('/api/member-services', {
+    method: 'POST',
+    token,
+    body: {
+      serviceKind: 'telegram',
+      title: 'برقية تهنئة بالأفراح — م. خالد علي',
+      amountEgp: 0,
+      details: { telegramType: 'تهنئة بالأفراح والزواج', recipientName: 'م. خالد علي' },
+    },
+  });
+  assert.equal(tgReq.status, 201);
+  assert.equal(tgReq.data.status, 'completed');
+
+  const superDemo = await api('/api/auth/demo-login', { method: 'POST', body: { userId: 'usr-adm-super' } });
+  const approved = await api(`/api/admin/member-services/${hallReq.data.id}`, {
+    method: 'PATCH',
+    token: superDemo.data.token,
+    body: { status: 'approved', adminNote: 'تمت الموافقة وتثبيت الحجز' },
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.status, 'approved');
+});

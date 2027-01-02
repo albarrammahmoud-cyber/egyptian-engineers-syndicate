@@ -327,6 +327,66 @@ async function seedEnhancements() {
       }
     }
   }
+
+  // بذر طلبات تجريبية للخدمات الاجتماعية والرفاهية والبرقيات
+  const srvCount = await queryOne('SELECT COUNT(*) AS cnt FROM member_service_requests');
+  if (!srvCount || Number(srvCount.cnt) === 0) {
+    const demoServices = [
+      [
+        'srv-demo-1',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        '482910',
+        'hall_booking',
+        'حجز القاعة الملكية بنادي المهندسين بدمنهور (حفل زفاف)',
+        JSON.stringify({ hallName: 'القاعة الملكية — نادي المهندسين بدمنهور', eventType: 'حفل زفاف', eventDate: '2027-04-15', guests: 200 }),
+        18500,
+        'approved',
+        'SRV-HAL-2027-1042',
+        'تمت الموافقة وتثبيت الموعد بخصم العضوية 35%',
+        '2027-01-02T10:00:00.000Z',
+      ],
+      [
+        'srv-demo-2',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        '482910',
+        'ramadan_coupons',
+        'حجز 2 بون مشتريات رمضان المخفض (فئة 1000 ج.م)',
+        JSON.stringify({ tier: 'بون رمضان الذهبي (قيمة 1000 ج.م)', quantity: 2, pickupCenter: 'دمنهور — مقر النقابة الفرعية' }),
+        1400,
+        'completed',
+        'SRV-RAM-2027-2088',
+        'جاهز للاستلام بموجب بطاقة QR',
+        '2027-01-02T10:30:00.000Z',
+      ],
+      [
+        'srv-demo-3',
+        'usr-eng-1',
+        'م. أحمد محمود عبد الرحمن',
+        '482910',
+        'telegram',
+        'برقية تهنئة بالتفوق العلمي — المهندسة سارة أحمد محمود',
+        JSON.stringify({ telegramType: 'تفوق علمي', recipientName: 'م. سارة أحمد محمود', recipientPhone: '01012345678', message: 'يتقدم مجلس نقابة المهندسين بالبحيرة بأسمى آيات التهاني والتبريكات بمناسبة التفوق العلمي الباهر.' }),
+        0,
+        'completed',
+        'SRV-TLG-2027-5519',
+        'تم إصدار البرقية الرسمية باسم النقابة',
+        '2027-01-02T11:00:00.000Z',
+      ],
+    ];
+    for (const r of demoServices) {
+      try {
+        await execute(
+          `INSERT INTO member_service_requests (id, user_id, engineer_name, syndicate_number, service_kind, title, details_json, amount_egp, status, reference_code, admin_note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          r
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }
 }
 
 export async function initDatabase() {

@@ -508,6 +508,15 @@ export const MobileAppView: React.FC<MobileAppViewProps> = ({
                   </div>
                 </div>
 
+                {/* Quick Access to Social Welfare Services (Halls, Ramadan, Mobile Bundles, Hajj/Umrah, Telegrams) */}
+                <button
+                  type="button"
+                  onClick={() => setInterfaceMode('portal')}
+                  className="w-full text-right bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs font-extrabold text-amber-950 cursor-pointer hover:bg-amber-100 transition"
+                >
+                  🎁 القاعات • بونات رمضان • باقات الموبايل • الحج والعمرة • برقيات التهنئة والمواساة ←
+                </button>
+
                 <div className="text-xs font-extrabold text-slate-800">رسائلي السابقة ({tickets.length})</div>
                 {tickets.map((t) => (
                   <div key={t.id} className="bg-white rounded-2xl p-3 border border-slate-200 text-[11px] space-y-1">

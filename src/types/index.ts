@@ -10,6 +10,7 @@ export type PortalSection =
   | 'discounts'
   | 'map'
   | 'voting'
+  | 'member_services'
   | 'committees'
   | 'education'
   | 'library'

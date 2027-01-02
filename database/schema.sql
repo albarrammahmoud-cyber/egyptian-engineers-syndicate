@@ -330,6 +330,22 @@ CREATE TABLE IF NOT EXISTS election_ballots (
   FOREIGN KEY (candidate_id) REFERENCES election_candidates(id) ON DELETE CASCADE
 );
 
+-- ── 14. الخدمات الاجتماعية والرفاهية والبرقيات (قاعات • رمضان • باقات • حج وعمرة • برقيات) ──
+CREATE TABLE IF NOT EXISTS member_service_requests (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  engineer_name TEXT NOT NULL,
+  syndicate_number TEXT NOT NULL,
+  service_kind TEXT NOT NULL CHECK (service_kind IN ('hall_booking', 'ramadan_coupons', 'mobile_bundles', 'hajj_umrah', 'telegram')),
+  title TEXT NOT NULL,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  amount_egp INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'completed', 'rejected')),
+  reference_code TEXT NOT NULL UNIQUE,
+  admin_note TEXT,
+  created_at TEXT NOT NULL
+);
+
 -- ── الفهارس ───────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_branches_gov_center ON vendor_branches(governorate, center);
 CREATE INDEX IF NOT EXISTS idx_vendors_status ON vendors(status);
@@ -345,3 +361,5 @@ CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id);
 CREATE INDEX IF NOT EXISTS idx_otp_user ON otp_verifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_ballots_election ON election_ballots(election_id);
 CREATE INDEX IF NOT EXISTS idx_voter_roll_election ON election_voter_roll(election_id);
+CREATE INDEX IF NOT EXISTS idx_member_services_user ON member_service_requests(user_id);
+CREATE INDEX IF NOT EXISTS idx_member_services_kind ON member_service_requests(service_kind);

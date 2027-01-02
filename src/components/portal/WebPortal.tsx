@@ -23,6 +23,7 @@ import {
   Award,
   CreditCard,
   Vote,
+  Gift,
 } from 'lucide-react';
 import { useSyndicate } from '../../context/SyndicateContext';
 import { PortalSection, SearchResultItem } from '../../types';
@@ -30,6 +31,7 @@ import { FamilyDigitalID } from './FamilyDigitalID';
 import { DiscountsDirectory } from './DiscountsDirectory';
 import { BeheiraInteractiveMap } from './BeheiraInteractiveMap';
 import { RemoteVotingCenter } from './RemoteVotingCenter';
+import { SyndicateMemberServices } from './SyndicateMemberServices';
 import { CommitteesAndMedia } from './CommitteesAndMedia';
 import { EducationPlatform } from './EducationPlatform';
 import { DigitalLibrary } from './DigitalLibrary';
@@ -93,6 +95,7 @@ export const WebPortal: React.FC = () => {
     { id: 'discounts', label: 'العروض والخصومات', icon: <Percent className="w-4 h-4" /> },
     { id: 'map', label: 'خريطة البحيرة GIS', icon: <MapIcon className="w-4 h-4" /> },
     { id: 'voting', label: 'التصويت الإلكتروني', icon: <Vote className="w-4 h-4" /> },
+    { id: 'member_services', label: 'القاعات والرفاهية والبرقيات', icon: <Gift className="w-4 h-4" /> },
     { id: 'committees', label: 'الأخبار واللجان', icon: <Users className="w-4 h-4" /> },
     { id: 'education', label: 'التعليم والمعلم الذكي', icon: <GraduationCap className="w-4 h-4" /> },
     { id: 'library', label: 'المكتبة الرقمية', icon: <Library className="w-4 h-4" /> },
@@ -390,6 +393,12 @@ export const WebPortal: React.FC = () => {
                   desc: 'انتخابات النقابة العامة والفرعية والتجديد النصفي عبر هاتف العضو بتشفير AES-256-GCM.',
                   icon: <Vote className="w-5 h-5 text-emerald-700" />,
                 },
+                {
+                  id: 'member_services' as PortalSection,
+                  title: '17. القاعات، رمضان، الباقات، الحج والعمرة والبرقيات',
+                  desc: 'حجز قاعات الأفراح والسبوع، بونات رمضان، باقات الموبايل، الحج والعمرة، وبرقيات التهنئة والمواساة.',
+                  icon: <Gift className="w-5 h-5 text-amber-600" />,
+                },
               ].map((card) => (
                 <button
                   key={card.id}
@@ -418,6 +427,7 @@ export const WebPortal: React.FC = () => {
       {portalSection === 'discounts' && <DiscountsDirectory />}
       {portalSection === 'map' && <BeheiraInteractiveMap />}
       {portalSection === 'voting' && <RemoteVotingCenter />}
+      {portalSection === 'member_services' && <SyndicateMemberServices />}
       {portalSection === 'committees' && <CommitteesAndMedia />}
       {portalSection === 'education' && <EducationPlatform />}
       {portalSection === 'library' && <DigitalLibrary />}

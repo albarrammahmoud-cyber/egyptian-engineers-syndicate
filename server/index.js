@@ -2260,6 +2260,153 @@ app.patch('/api/admin/elections/:id', requireRole('admin'), async (req, res, nex
   }
 });
 
+// ── 18. الخدمات الاجتماعية والرفاهية والبرقيات (قاعات • رمضان • باقات • حج وعمرة • برقيات) ──
+app.get('/api/member-services', async (req, res, next) => {
+  try {
+    const isAdmin = req.auth?.role === 'admin';
+    const uid = req.auth?.sub || 'usr-eng-1';
+    const kind = req.query.kind ? String(req.query.kind) : null;
+
+    let rows;
+    if (isAdmin && kind) {
+      rows = await queryAll('SELECT * FROM member_service_requests WHERE service_kind = ? ORDER BY created_at DESC LIMIT 120', [kind]);
+    } else if (isAdmin) {
+      rows = await queryAll('SELECT * FROM member_service_requests ORDER BY created_at DESC LIMIT 120');
+    } else if (kind) {
+      rows = await queryAll('SELECT * FROM member_service_requests WHERE user_id = ? AND service_kind = ? ORDER BY created_at DESC', [uid, kind]);
+    } else {
+      rows = await queryAll('SELECT * FROM member_service_requests WHERE user_id = ? ORDER BY created_at DESC', [uid]);
+    }
+
+    res.json(
+      rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        engineerName: r.engineer_name,
+        syndicateNumber: r.syndicate_number,
+        serviceKind: r.service_kind,
+        title: r.title,
+        details: JSON.parse(r.details_json || '{}'),
+        amountEgp: Number(r.amount_egp || 0),
+        status: r.status,
+        referenceCode: r.reference_code,
+        adminNote: r.admin_note || '',
+        createdAt: r.created_at,
+      }))
+    );
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.post('/api/member-services', requireAuth, async (req, res, next) => {
+  try {
+    const serviceKind = v.oneOf(req.body?.serviceKind, 'نوع الخدمة الاجتماعية', [
+      'hall_booking',
+      'ramadan_coupons',
+      'mobile_bundles',
+      'hajj_umrah',
+      'telegram',
+    ]);
+    const title = v.str(req.body?.title, 'عنوان الطلب', { min: 3, max: 200 });
+    const amountEgp = Math.max(0, Math.min(500000, Math.round(Number(req.body?.amountEgp || 0))));
+    const details = req.body?.details && typeof req.body.details === 'object' ? req.body.details : {};
+
+    const member = await getMemberRegisteredPhone(req.auth);
+    const id = newId('srv');
+    const prefixMap = {
+      hall_booking: 'HAL',
+      ramadan_coupons: 'RAM',
+      mobile_bundles: 'MOB',
+      hajj_umrah: 'HAJ',
+      telegram: 'TLG',
+    };
+    const referenceCode = `SRV-${prefixMap[serviceKind]}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const status = serviceKind === 'telegram' ? 'completed' : 'pending';
+    const createdAt = nowIso();
+
+    await execute(
+      `INSERT INTO member_service_requests (id, user_id, engineer_name, syndicate_number, service_kind, title, details_json, amount_egp, status, reference_code, admin_note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        req.auth.sub,
+        member.name,
+        member.syndicateNumber,
+        serviceKind,
+        title,
+        JSON.stringify(details),
+        amountEgp,
+        status,
+        referenceCode,
+        serviceKind === 'telegram' ? 'تم إصدار البرقية الرسمية باسم نقابة المهندسين' : 'قيد المراجعة من اللجنة الاجتماعية',
+        createdAt,
+      ]
+    );
+
+    await writeAudit(req, {
+      action: 'MEMBER_SERVICE_CREATED',
+      entity: 'member_service',
+      entityId: id,
+      details: `تسجيل طلب خدمة (${serviceKind}): ${title} — مرجع ${referenceCode}`,
+    });
+
+    res.status(201).json({
+      id,
+      userId: req.auth.sub,
+      engineerName: member.name,
+      syndicateNumber: member.syndicateNumber,
+      serviceKind,
+      title,
+      details,
+      amountEgp,
+      status,
+      referenceCode,
+      adminNote: serviceKind === 'telegram' ? 'تم إصدار البرقية الرسمية باسم نقابة المهندسين' : 'قيد المراجعة من اللجنة الاجتماعية',
+      createdAt,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/admin/member-services/:id', requireRole('admin'), async (req, res, next) => {
+  try {
+    const id = v.str(req.params.id, 'معرف الطلب', { min: 3, max: 80 });
+    const status = v.oneOf(req.body?.status, 'حالة الطلب', ['pending', 'approved', 'completed', 'rejected']);
+    const adminNote = v.str(req.body?.adminNote || '', 'ملاحظة الإدارة', { max: 300, optional: true });
+
+    const existing = await queryOne('SELECT * FROM member_service_requests WHERE id = ?', [id]);
+    if (!existing) return res.status(404).json({ error: 'الطلب غير موجود' });
+
+    await execute('UPDATE member_service_requests SET status = ?, admin_note = ? WHERE id = ?', [status, adminNote, id]);
+
+    await execute(
+      `INSERT INTO notifications (id, user_id, kind, title, body, governorate, created_by, created_at)
+       VALUES (?, ?, 'success', ?, ?, 'البحيرة', ?, ?)`,
+      [
+        newId('ntf'),
+        existing.user_id,
+        `تحديث حالة طلبك (${existing.reference_code})`,
+        `تم تحديث حالة "${existing.title}" إلى: ${status === 'approved' ? 'معتمد' : status === 'completed' ? 'مكتمل' : status === 'rejected' ? 'مرفوض' : 'قيد المراجعة'}${adminNote ? ` — ${adminNote}` : ''}`,
+        req.auth.sub,
+        nowIso(),
+      ]
+    );
+
+    await writeAudit(req, {
+      action: 'MEMBER_SERVICE_UPDATED',
+      entity: 'member_service',
+      entityId: id,
+      details: `تحديث حالة طلب الخدمة ${existing.reference_code} إلى ${status}`,
+    });
+
+    res.json({ ok: true, id, status, adminNote });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ── خدمة ملفات الواجهة المبنية للإنتاج (في الخوادم التقليدية فقط؛ على Vercel يخدمها CDN تلقائياً) ──
 if (!process.env.VERCEL && fs.existsSync(distDir)) {
   app.use(express.static(distDir));
